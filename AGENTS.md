@@ -1,7 +1,7 @@
 # Yandex Transport Plus — инструкции агенту
 
 ## Цель
-Развивать универсальную интеграцию Home Assistant для мониторинга общественного транспорта через Яндекс. Upstream: https://github.com/Gakuzi/yandex_bus_arkhangelsk. Предлагаемый репозиторий: vaga99/ha-yandex-transport; домен: yandex_transport_plus. Сохранять MIT, авторские уведомления и историю форка. Не заявлять официальную аффилиацию с Яндексом или HA.
+Развивать универсальную интеграцию Home Assistant для мониторинга общественного транспорта через Яндекс. Upstream: https://github.com/Gakuzi/yandex_bus_arkhangelsk. Предлагаемый репозиторий: vaga9938/ha-yandex-transport; домен: yandex_transport_plus. Сохранять MIT, авторские уведомления и историю форка. Не заявлять официальную аффилиацию с Яндексом или HA.
 
 ## Рабочий процесс
 - Сначала изучи текущий checkout, upstream, LICENSE, тесты, CI, manifest, config flow, coordinator, parser, карточки и актуальные официальные требования HA/HACS. Зафиксируй исходный commit и результаты baseline. Не перезаписывай чужие изменения.

@@ -1,13 +1,13 @@
 {
   "domain": "yandex_transport_plus",
   "name": "Yandex Transport Plus",
-  "codeowners": ["@vaga99"],
+  "codeowners": ["@vaga9938"],
   "config_flow": true,
   "dependencies": ["frontend", "http"],
-  "documentation": "https://github.com/vaga99/ha-yandex-transport",
+  "documentation": "https://github.com/vaga9938/ha-yandex-transport",
   "integration_type": "service",
   "iot_class": "cloud_polling",
-  "issue_tracker": "https://github.com/vaga99/ha-yandex-transport/issues",
+  "issue_tracker": "https://github.com/vaga9938/ha-yandex-transport/issues",
   "requirements": [],
   "version": "0.1.0"
 }
