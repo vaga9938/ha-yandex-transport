@@ -1,8 +1,8 @@
 {
   "domain": "yandex_transport_plus",
   "name": "Yandex Transport Plus",
-  "codeowners": ["@vaga9938"],
   "categories": ["vehicles_transport.public_transport"],
+  "codeowners": ["@vaga9938"],
   "config_flow": true,
   "dependencies": ["frontend", "http"],
   "documentation": "https://github.com/vaga9938/ha-yandex-transport",
