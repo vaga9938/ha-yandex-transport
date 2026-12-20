@@ -14,6 +14,6 @@ echo ":: pre-merge-commit: ruff"
 "$PY" -m ruff check . --output-format=concise
 
 echo ":: pre-merge-commit: pytest + coverage"
-"$PY" -m pytest tests --cov=custom_components/yandex_bus_arkhangelsk --cov-report=term --cov-fail-under=85
+"$PY" -m pytest tests --cov=custom_components/yandex_transport_plus --cov-report=term --cov-fail-under=85
 
 echo ":: pre-merge-commit: OK"

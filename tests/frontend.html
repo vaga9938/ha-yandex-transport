@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Transport card offline browser test</title>
+<style>
+  :root { --secondary-text-color: #646464; --divider-color: #d7d7d7; color: #252525;
+    font: 16px system-ui, sans-serif; background: #f2f2f2; }
+  body { margin: 12px auto; max-width: 380px; padding: 0 8px; }
+  ha-card { display: block; background: white; border-radius: 12px; margin-bottom: 12px; overflow: hidden; }
+  :root.dark { --secondary-text-color: #a7a7a7; --divider-color: #555; color: #eee; background: #222; }
+  :root.dark ha-card { background: #303030; }
+</style>
+<script src="../custom_components/yandex_transport_plus/www/transport-card.js"></script>
+<body>
+<yandex-transport-plus-card></yandex-transport-plus-card>
+<yandex-transport-plus-detailed-card></yandex-transport-plus-detailed-card>
+<yandex-transport-plus-editor></yandex-transport-plus-editor>
+<script>
+  const dark = new URLSearchParams(location.search).has('dark');
+  if (dark) document.documentElement.classList.add('dark');
+  const now = new Date();
+  const upcoming = new Date(Date.now() + 5 * 60000).toISOString();
+  const later = new Date(Date.now() + 15 * 60000).toISOString();
+  const entity = 'sensor.test_stop';
+  const state = { state: upcoming, attributes: { stop_name: 'Тестовая остановка', region: 'test-city',
+    friendly_name: 'Тестовая остановка', last_success: now.toISOString(), stale: false,
+    routes: [{ id: 'bus:1:1', route: '12', type: 'bus', direction: 'Длинное название конечной остановки',
+      arrivals: [{ at: upcoming, kind: 'predicted' }, { at: later, kind: 'scheduled' }] }] } };
+  const hass = { language: 'ru', config: { time_zone: 'UTC' }, states: { [entity]: state } };
+  const compact = document.querySelector('yandex-transport-plus-card');
+  const detail = document.querySelector('yandex-transport-plus-detailed-card');
+  const editor = document.querySelector('yandex-transport-plus-editor');
+  for (const card of [compact, detail, editor]) { card.setConfig({entity}); card.hass = hass; }
+  const checks = [compact.textContent.includes('Прогноз'), !compact.textContent.includes('Расписание'),
+    detail.textContent.includes('Расписание'), editor.querySelector('select').value === entity,
+    compact.querySelector('ha-card').scrollWidth <= compact.querySelector('ha-card').clientWidth,
+    window.customCards.filter(c => c.type.startsWith('yandex-transport-plus')).length === 2];
+  compact.hass = {...hass, states: {[entity]: {...state, attributes: {...state.attributes, stale: true}}}};
+  checks.push(compact.textContent.includes('Данные устарели'));
+  compact.hass = {...hass, language: 'en', states: {[entity]: {...state, state: 'unavailable'}}};
+  checks.push(compact.textContent.includes('Unavailable'));
+  compact.hass = hass;
+  document.body.dataset.testResult = checks.every(Boolean) ? 'pass' : `fail:${checks}`;
+</script>

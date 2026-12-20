@@ -1,5 +1,1 @@
-{
-  "name": "Яндекс Транспорт (Архангельск)",
-  "render_readme": true,
-  "homeassistant": "2024.1.0"
-}
+{"name":"Yandex Transport Plus","render_readme":true,"homeassistant":"2026.12.0"}

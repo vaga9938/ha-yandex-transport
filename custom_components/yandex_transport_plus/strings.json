@@ -1,0 +1,84 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Add the first stop",
+        "data": {
+          "url": "Yandex Maps stop URL"
+        }
+      },
+      "routes": {
+        "title": "Select routes",
+        "description": "{name} · {region}",
+        "data": {
+          "alias": "Display name (optional)",
+          "routes": "Select routes"
+        }
+      }
+    },
+    "error": {
+      "invalid_url": "Enter a complete HTTPS Yandex Maps stop URL.",
+      "blocked": "The source rejected access. Requests are suspended.",
+      "cannot_connect": "Could not obtain a valid stop page.",
+      "already_configured": "This stop is already configured."
+    },
+    "abort": {
+      "already_configured": "The integration is already configured."
+    }
+  },
+  "config_subentries": {
+    "stop": {
+      "entry_type": "Stop",
+      "initiate_flow": {
+        "user": "Add stop",
+        "reconfigure": "Edit stop"
+      },
+      "step": {
+        "user": {
+          "title": "Add stop",
+          "data": {
+            "url": "Yandex Maps stop URL"
+          }
+        },
+        "routes": {
+          "title": "Select routes",
+          "description": "{name} · {region}",
+          "data": {
+            "alias": "Display name (optional)",
+            "routes": "Select routes"
+          }
+        },
+        "reconfigure": {
+          "title": "Edit stop",
+          "description": "{name} · {region}",
+          "data": {
+            "alias": "Display name (optional)",
+            "routes": "Select routes"
+          }
+        }
+      },
+      "error": {
+        "invalid_url": "Enter a complete HTTPS Yandex Maps stop URL.",
+        "blocked": "The source rejected access. Requests are suspended.",
+        "cannot_connect": "Could not obtain a valid stop page.",
+        "already_configured": "This stop is already configured."
+      },
+      "abort": {
+        "blocked": "The source rejected access. Requests are suspended.",
+        "cannot_connect": "Could not obtain a valid stop page.",
+        "invalid_url": "Enter a complete HTTPS Yandex Maps stop URL.",
+        "already_configured": "This stop is already configured."
+      }
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Global settings",
+        "data": {
+          "interval": "Polling interval (seconds)"
+        }
+      }
+    }
+  }
+}
