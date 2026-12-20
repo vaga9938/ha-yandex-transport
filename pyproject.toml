@@ -1,7 +1,7 @@
 [project]
-name = "yandex-bus-arkhangelsk"
-version = "1.7.2"
-description = "Home Assistant integration and Lovelace card for public transport in Arkhangelsk"
+name = "yandex-transport-plus"
+version = "0.1.0"
+description = "Community Home Assistant integration for public transport"
 requires-python = ">=3.12"
 
 [tool.ruff]
@@ -23,17 +23,17 @@ pythonpath = ["."]
 addopts = "-q"
 
 [tool.coverage.run]
-source = ["custom_components/yandex_bus_arkhangelsk"]
+source = ["custom_components/yandex_transport_plus"]
 omit = [
-    "custom_components/yandex_bus_arkhangelsk/__init__.py",
-    "custom_components/yandex_bus_arkhangelsk/const.py",
-    "custom_components/yandex_bus_arkhangelsk/config_flow.py",
-    "custom_components/yandex_bus_arkhangelsk/sensor.py",
-    "custom_components/yandex_bus_arkhangelsk/brand/*",
+    "custom_components/yandex_transport_plus/__init__.py",
+    "custom_components/yandex_transport_plus/const.py",
+    "custom_components/yandex_transport_plus/config_flow.py",
+    "custom_components/yandex_transport_plus/sensor.py",
+    "custom_components/yandex_transport_plus/coordinator.py",
 ]
 
 [tool.coverage.report]
-# Порог только для исполняемого среза (coordinator.py: extract_stop_id/parse_yandex_stop_html).
+# Offline coverage for the parser and HTTP client.
 # HA-зависимый код (config_flow, sensor, __init__) в покрытии не учитывается.
 fail_under = 85
 show_missing = true

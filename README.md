@@ -1,157 +1,55 @@
-# Яндекс Транспорт (Архангельск) для Home Assistant
+# Yandex Transport Plus
 
-Пользовательский компонент для Home Assistant, позволяющий отслеживать движение и время прибытия общественного транспорта в г. Архангельск в реальном времени.
+Неофициальная интеграция Home Assistant для общественного транспорта по данным публичных карточек Яндекс Карт. Форк [yandex_bus_arkhangelsk](https://github.com/Gakuzi/yandex_bus_arkhangelsk) автора Gakuzi (MIT).
 
-## Возможности
-- Добавление остановок по обычной ссылке с Яндекс.Карт.
-- Автоматическое определение названия остановки и списка проходящих маршрутов.
-- Выбор нужных номеров автобусов галочками при настройке.
-- Отдельный сенсор на каждый выбранный маршрут с точным прогнозом прибытия (в минутах или по расписанию).
-- Сводный сенсор остановки (передает полный список маршрутов в атрибуты, совместим с Lovelace-карточками транспорта).
-- Асинхронный опрос данных без блокировки интерфейса и ресурсов системы.
+**Статус:** предварительная версия разработки 0.1.0. Состояние проверок и ограничения — в [docs/STATUS.md](docs/STATUS.md). Требуемый минимум HA — 2026.12.0, более старые версии не проверены.
+
+## Установка и настройка
+
+После появления репозитория `vaga99/ha-yandex-transport` в GitHub добавьте его в HACS → Пользовательские репозитории → Интеграция, загрузите компонент и перезапустите HA. Для локального тестирования скопируйте только `custom_components/yandex_transport_plus` в тестовый каталог `custom_components` и перезапустите тестовый HA.
+
+1. Настройки → Устройства и службы → Добавить интеграцию → Yandex Transport Plus.
+2. Откройте в Яндекс Картах нужную остановку и скопируйте полную HTTPS-ссылку на карточку `/maps/<регион>/<город>/stops/<id>/`.
+3. Проверьте найденную остановку и выберите нужные направления. Пустой выбор оставляет сводный сенсор без отслеживаемых маршрутов.
+4. На странице интеграции добавьте другие остановки штатной кнопкой добавления подзаписи. В каждой можно изменить название и выбор маршрутов. Удаление выполняется средствами HA.
+5. В параметрах интеграции настройте общий интервал опроса (120 секунд по умолчанию, минимум 60).
+
+Для P0 доступны URL двух наблюдаемых форматов: `stop__<число>` и числовой ID в полном URL. Поиск по одному ID, поиск города и остановок, nearby и динамический режим всех будущих маршрутов ещё не подтверждены/не реализованы. Отсутствие рейсов не равнозначно ошибке запроса. При ошибке используется последний снимок со статусом stale до порога 600 секунд. В случае 401/403/капчи опрос источника приостанавливается до рестарта HA; при 429 действует задержка источника.
+
+## Карточки
+
+На дашборде добавьте Yandex Transport Plus (компактная) или Yandex Transport Plus — Detailed (подробная), выберите сводный сенсор остановки. Карточка показывает направление, тип, время в часовом поясе остановки, прогноз/расписание и актуальность. Пример YAML при необходимости:
+
+```yaml
+type: custom:yandex-transport-plus-card
+entity: sensor.example_stop
+```
+
+Для подробного табло — `custom:yandex-transport-plus-detailed-card`. Карточки не используют внешний CDN. Если карточка не появилась после установки, проверьте результат регистрации и журнал HA; в тестовом стенде можно добавить ресурс `/yandex_transport_plus/transport-card.js` вручную как JavaScript module.
+
+## Обновление и удаление
+
+Обновите интеграцию через HACS, перезапустите HA и обновите страницу дашборда. Для удаления сначала удалите интеграцию из «Устройства и службы», затем удалите компонент из HACS и перезапустите HA. Удалите карточки с дашборда и ручной ресурс (если добавляли). Миграция со старого домена не предусмотрена.
+
+## Разработка
+
+```sh
+python -m pip install ruff pytest pytest-cov aiohttp
+python -m ruff check .
+python -m pytest tests --cov=custom_components/yandex_transport_plus --cov-report=term --cov-fail-under=85
+node --check custom_components/yandex_transport_plus/www/transport-card.js
+```
+
+Офлайн-тесты не используют сеть Яндекса. Отдельная ограниченная проверка источника `python -m scripts.smoke_source <URL>` не выполняется в CI. Подтверждённые города и ограничения доступа перечислены в [STATUS](docs/STATUS.md).
 
 ---
 
-## Как получить ссылку на остановку
-1. Перейдите на [Яндекс.Карты (Архангельск)](https://yandex.ru/maps/20/arkhangelsk/?l=masstransit).
-2. Найдите нужную остановку на карте и кликните по ней.
-3. Скопируйте URL из адресной строки браузера. Он выглядит так:
-   `https://yandex.ru/maps/20/arkhangelsk/stops/stop__9831201/?l=masstransit`
-4. Вставьте эту ссылку при добавлении интеграции. Номер остановки извлечется автоматически.
+## English
 
----
+An unofficial Home Assistant integration based on public Yandex Maps stop pages. Development preview, HA 2026.12.0 minimum; see [STATUS](docs/STATUS.md) for verified features and pending tests.
 
-## Установка
+Install as a HACS custom integration once the repository is available, or copy `custom_components/yandex_transport_plus` into a separate test HA installation. Add the integration from Settings → Devices & services, paste a complete HTTPS Yandex Maps stop URL and select route directions. Add, edit and remove stops as native config subentries. Global polling interval is configured through the integration options (default 120 seconds, minimum 60).
 
-### Вариант 1: Через HACS (рекомендуется)
-1. Откройте **HACS** -> раздел **Интеграции**.
-2. Введите в поиске **Яндекс Транспорт (Архангельск)**.
-3. Нажмите **Загрузить** и перезапустите Home Assistant.
+Add the compact or detailed Yandex Transport Plus dashboard card and select a stop summary sensor. No external CDN. The card displays destination, transport type, stop-local arrival times, forecast/schedule and stale status. Source errors are distinguished from valid empty timetables. Automatic city/stop discovery, nearby, bare IDs and automatic migration are not implemented. After a successful HACS upgrade restart HA; remove the integration before uninstalling its files, and remove dashboard cards or manually configured resources.
 
-<details>
-<summary>Если интеграция ещё не появилась в каталоге (добавление через пользовательский репозиторий)</summary>
-
-1. В HACS нажмите три точки в правом верхнем углу -> **Пользовательские репозитории** (Custom repositories).
-2. В поле **Репозиторий** вставьте: `https://github.com/Gakuzi/yandex_bus_arkhangelsk`
-3. В поле **Тип** выберите: `Интеграция` (Integration) и нажмите **Добавить**.
-4. Найдите интеграцию в списке, нажмите **Загрузить** и перезапустите Home Assistant.
-</details>
-
-### Вариант 2: Вручную
-1. Скачайте содержимое репозитория.
-2. Скопируйте папку `custom_components/yandex_bus_arkhangelsk` в директорию `custom_components` вашего сервера Home Assistant.
-3. Перезапустите Home Assistant.
-
----
-
-## Настройка
-1. В интерфейсе Home Assistant перейдите в **Настройки** -> **Устройства и службы** -> **Добавить интеграцию**.
-2. Найдите **Яндекс Транспорт (Архангельск)**.
-3. Вставьте ссылку на остановку.
-4. На следующем шаге отметьте галочками интересующие маршруты.
-
----
-
-## Карточка Lovelace (табло остановки)
-
-Карточка поставляется прямо внутри интеграции (`custom_components/yandex_bus_arkhangelsk/www/yandex-bus-card.js`).
-Она автоматически регистрируется в Home Assistant при установке интеграции — никаких ручных копирований файлов или добавления ресурсов в `/local/` не требуется.
-
-После установки интеграции вы можете сразу добавить карточку на дашборд:
-используйте `custom:yandex-bus-card` (табло остановки) или `custom:yandex-bus-pylon-card` (стеклянный пилон), указав сенсор остановки.
-
-### Клик по маршруту (модальное окно)
-
-Клик по строке автобуса открывает модальное окно (встроенный `ha-dialog` — с
-затемнением фона, центрированием, закрытием по Esc) с информацией о маршруте:
-
-- **первая и конечная остановки** маршрута;
-- **ближайшее отправление** (время) и **оценка числа остановок** до прихода автобуса
-  на остановку (Яндекс не отдаёт точное число остановок в открытых данных, поэтому
-  приводится оценка по времени прибытия);
-- **ближайшие отправления** (чипсы времени).
-
-Карты в модальном окне нет: Яндекс блокирует встраивание карт в `iframe`, поэтому
-интерактивную карту встроить нельзя. Вся нужная информация по маршруту показывается
-текстом.
-
-### Фото-шапка с местом остановки
-
-В шапке карточки `yandex-bus-card` отображается приглушённый пейзаж места/района
-остановки (фото-заглушка). Подбор изображения автоматический:
-
-1. **Своё фото** — если в конфиге карточки задан `photo_mode: custom` и `photo`.
-2. **Район/место по названию остановки** — по ключевым словам (например,
-   «Соломбала», «Октябрьский», «вокзал»). Набор из 15 встроенных пейзажей
-   поставляется вместе с интеграцией и отдаётся автоматически.
-3. **Фолбэк** — общий вид города (`city.jpg`) или нейтральный градиент.
-
-Фото-заглушки загружаются автоматически, дополнительная настройка ресурсов не требуется.
-Отдельные настройки фото (редактор карточки):
-
-- `photo_mode` — `auto` (по названию остановки) или `custom` (своё фото);
-- `photo` — URL пути своего фото (когда `custom`);
-- `photo_label` — подпись под собственным фото (необязательно);
-- `district_override` — принудительный район, если автоопределение неверно.
-
-## Установщик на Raspberry Pi
-
-`install.sh` разворачивает на Малинке (Home Assistant в Docker) и интеграцию,
-и карточку, делая бэкапы и перезапуская HA:
-
-```bash
-./install.sh pi@192.168.0.6            # конфиг HA по умолчанию ~/homeassistant
-./install.sh pi@192.168.0.6 /path/to/config
-```
-
-Если SSH-ключ не из `~/.ssh/config`, укажите его явно:
-
-```bash
-TRANSPORT_SSH_KEY=~/.ssh/id_pi_access ./install.sh pi@192.168.0.6
-```
-
-## Релизы
-
-Версия пакета — в `VERSION` и `manifest.json["version"]` (актуально: **1.6.0**).
-Новый релиз создаётся скриптом (тег `vX.Y.Z`, который видит HACS):
-
-```bash
-./scripts/release.sh <версия>          # например: ./scripts/release.sh 1.5.0
-git push origin main --tags
-```
-
-История изменений — в [`CHANGELOG.md`](CHANGELOG.md).
-
-## Разработка и тесты
-
-Для работы с репозиторием (линг, юнит-тесты, ворота качества) используется
-Python 3.12 + `pytest`, `pytest-cov`, `ruff` (конфиг в [`pyproject.toml`](pyproject.toml)).
-
-```bash
-# установка зависимостей и включение git-hooks (ворота коммита/мержа)
-python -m venv .venv && .venv/bin/python -m pip install -U ruff pytest pytest-cov
-sh scripts/install_hooks.sh
-
-# ручной прогон тех же проверок, что в CI
-.venv/bin/python -m ruff check . --output-format=concise
-.venv/bin/python -m pytest tests \
-  --cov=custom_components/yandex_bus_arkhangelsk \
-  --cov-report=term --cov-fail-under=85
-```
-
-- **Юнит-тесты** покрывают чистые функции парсера (`parse_yandex_stop_html`,
-  `extract_stop_id`) без сети и без установленного HA — стабы в `tests/conftest.py`.
-- **Порог покрытия 85%** применяется к исполняемому срезу; HA-зависимые модули
-  (`config_flow`, `sensor`, `__init__`) исключены прагмами/конфигом (см. `AGENTS.md`).
-- Гейты блокируют: локально — `pre-commit`/`pre-merge-commit` (ruff + pytest +
-  утечки секретов), `commit-msg` (Conventional Commits); на GitHub — CI `tests.yml`.
-
-## Документация
-
-- [`docs/photo-spec.md`](docs/photo-spec.md) — спецификация функции «фото места»
-  в шапке карточки (встроенный набор пейзажей районов, настройка фото,
-  плановая координатная часть).
-
-## Лицензия
-
-Распространяется под лицензией [MIT](LICENSE).
+Use the offline tests above. The public HTML structure is undocumented and may change; live access and release are not guaranteed. MIT, original copyright and history retained. No affiliation with Yandex or Home Assistant.

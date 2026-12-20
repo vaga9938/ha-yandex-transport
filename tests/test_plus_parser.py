@@ -1,0 +1,129 @@
+"""Synthetic offline fixtures constrained to the observed stop-page schema."""
+
+import json
+from datetime import UTC, datetime
+from pathlib import Path
+
+import pytest
+
+from custom_components.yandex_transport_plus.parser import (
+    InvalidPage,
+    InvalidStop,
+    parse_reference,
+    parse_stop,
+)
+
+FETCHED = datetime(2026, 12, 19, 21, 0, tzinfo=UTC)
+REF = parse_reference("https://yandex.ru/maps/213/moscow/stops/stop__123456/")
+
+
+def thread(identifier, destination, events):
+    return {
+        "threadId": identifier,
+        "EssentialStops": [{"name": destination, "info": {"lastStop": True}}],
+        "BriefSchedule": {"Events": events},
+    }
+
+
+def transport(identifier, kind, threads):
+    return {"lineId": identifier, "type": kind, "name": "7", "threads": threads}
+
+
+def event(kind, seconds):
+    return {kind: {"value": str(int(FETCHED.timestamp()) + seconds), "tzOffset": 10800}}
+
+
+def page(transports, **overrides):
+    stop = {
+        "id": REF.stop_id,
+        "name": "Synthetic stop",
+        "region": {"seoname": "moscow"},
+        "currentTime": int(FETCHED.timestamp() * 1000),
+        "transports": transports,
+        **overrides,
+    }
+    payload = json.dumps({"config": {"masstransitStop": stop}})
+    return f'<script type="application/json">{payload}</script>'
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://yandex.ru/maps/213/moscow/stops/123456/",
+        "https://yandex.ru.evil.example/maps/213/moscow/stops/123456/",
+        "https://someone@yandex.ru/maps/213/moscow/stops/123456/",
+        "https://yandex.ru/maps/213/moscow/?stop=123456",
+        "123456",
+        None,
+    ],
+)
+def test_reject_unsafe_or_incomplete_url(url):
+    with pytest.raises(InvalidStop):
+        parse_reference(url)
+
+
+def test_reference_keeps_exact_stop_namespace_and_removes_query():
+    ref = parse_reference("https://yandex.ru/maps/20/arkhangelsk/stops/1543209162/?foo=1#x")
+    assert ref.stop_id == "1543209162"
+    assert ref.url.endswith("/1543209162/")
+    assert REF.stop_id == "stop__123456"
+
+
+def test_routes_same_number_separate_by_line_type_and_thread():
+    routes = [
+        transport(
+            "1",
+            "bus",
+            [
+                thread("a", "A", [event("Estimated", 600), event("Scheduled", 120)]),
+                thread("b", "B", []),
+            ],
+        ),
+        transport("2", "minibus", [thread("a", "C", [event("Scheduled", 3600)])]),
+    ]
+    snapshot = parse_stop(page(routes), REF, FETCHED)
+    assert len({route.id for route in snapshot.routes}) == 3
+    assert all(route.number == "7" for route in snapshot.routes)
+    assert snapshot.routes[0].arrivals[0].kind == "scheduled"
+    assert snapshot.routes[0].arrivals[1].kind == "predicted"
+    assert snapshot.routes[0].arrivals[0].at.hour == 0
+    assert snapshot.routes[1].arrivals == ()
+    assert snapshot.routes[2].transport_type == "minibus"
+
+
+def test_empty_stop_is_valid():
+    assert parse_stop(page([]), REF, FETCHED).routes == ()
+
+
+def test_invalid_timestamp_or_duplicate_direction_is_rejected():
+    malformed = thread("a", "A", [{"Scheduled": {"value": "invalid", "tzOffset": 0}}])
+    with pytest.raises(InvalidPage, match="Invalid arrival time"):
+        parse_stop(page([transport("1", "bus", [malformed])]), REF, FETCHED)
+    repeated = thread("a", "A", [])
+    with pytest.raises(InvalidPage, match="Duplicate route"):
+        parse_stop(page([transport("1", "bus", [repeated, repeated])]), REF, FETCHED)
+
+
+@pytest.mark.parametrize(
+    "html", ["<html>Captcha</html>", "<script>{bad}</script>", page(None), page([], id="other")]
+)
+def test_invalid_page_is_error_not_empty(html):
+    with pytest.raises(InvalidPage):
+        parse_stop(html, REF, FETCHED)
+
+
+@pytest.mark.parametrize(
+    "city,count,types",
+    [
+        ("arkhangelsk", 11, {"bus"}),
+        ("serpuhov", 71, {"bus", "minibus"}),
+        ("moscow", 5, {"bus"}),
+    ],
+)
+def test_sanitized_real_source_fixture(city, count, types):
+    html = (Path(__file__).parent / "fixtures" / f"{city}.html").read_text(encoding="utf-8")
+    snapshot = parse_stop(html, REF, FETCHED)
+    assert snapshot.region == city
+    assert len(snapshot.routes) == count
+    assert {route.transport_type for route in snapshot.routes} == types
+    assert len({route.id for route in snapshot.routes}) == count
