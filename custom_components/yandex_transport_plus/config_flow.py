@@ -4,8 +4,10 @@ import voluptuous as vol
 from homeassistant import config_entries
 from homeassistant.core import callback
 from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers.selector import SelectSelector, SelectSelectorConfig, SelectSelectorMode
 
 from . import get_client
+from .catalog import CITIES
 from .client import SourceBlocked, SourceError
 from .const import DEFAULT_INTERVAL, DOMAIN, MAX_INTERVAL, MIN_INTERVAL
 from .parser import InvalidStop
@@ -15,7 +17,7 @@ _INTERVAL = vol.All(vol.Coerce(int), vol.Range(min=MIN_INTERVAL, max=MAX_INTERVA
 
 
 class _StopSteps:
-    async def _discover(self, user_input):
+    async def _discover(self, user_input, *, check_duplicate=True):
         try:
             self.snapshot = await get_client(self.hass).fetch(user_input["url"])
         except InvalidStop:
@@ -24,10 +26,69 @@ class _StopSteps:
             return "blocked"
         except SourceError:
             return "cannot_connect"
+        if check_duplicate and self._is_duplicate():
+            return "already_configured"
         return None
 
-    def _url_schema(self, user_input):
-        return vol.Schema({vol.Required("url", default=(user_input or {}).get("url", "")): str})
+    def _is_duplicate(self):
+        return False
+
+    def _select(self, options):
+        return SelectSelector(
+            SelectSelectorConfig(
+                options=[
+                    {"value": key, "label": label}
+                    for key, label in sorted(options.items(), key=lambda item: item[1])
+                ],
+                mode=SelectSelectorMode.DROPDOWN,
+            )
+        )
+
+    async def async_step_user(self, user_input=None):
+        errors = {}
+        self.language = "ru" if self.hass.config.language == "ru" else "en"
+        if user_input is not None:
+            if user_input.get("url", "").strip():
+                if not (error := await self._discover(user_input)):
+                    return await self.async_step_routes()
+                errors["base"] = error
+            elif city := user_input.get("city"):
+                self.city = city
+                return await self.async_step_stop()
+            else:
+                errors["base"] = "choose_city_or_url"
+        labels = {key: city[self.language] for key, city in CITIES.items()}
+        schema = vol.Schema(
+            {
+                vol.Optional("city"): self._select(labels),
+                vol.Optional("url", default=""): str,
+            }
+        )
+        return self.async_show_form(
+            step_id="user",
+            data_schema=self.add_suggested_values_to_schema(schema, user_input),
+            errors=errors,
+        )
+
+    async def async_step_stop(self, user_input=None):
+        city = CITIES[self.city]
+        stops = city["stops"]
+        errors = {}
+        if user_input is not None:
+            url = stops[user_input["stop"]][1]
+            if not (error := await self._discover({"url": url})):
+                if self.snapshot.region == self.city:
+                    return await self.async_step_routes()
+                error = "wrong_city"
+            errors["base"] = error
+        labels = {key: stop[0] for key, stop in stops.items()}
+        schema = vol.Schema({vol.Required("stop"): self._select(labels)})
+        return self.async_show_form(
+            step_id="stop",
+            data_schema=self.add_suggested_values_to_schema(schema, user_input),
+            description_placeholders={"city": city[self.language]},
+            errors=errors,
+        )
 
     def _routes_schema(self, saved=None):
         choices = route_labels(self.snapshot.routes, self.hass.config.language)
@@ -82,15 +143,7 @@ class TransportConfigFlow(_StopSteps, config_entries.ConfigFlow, domain=DOMAIN):
     async def async_step_user(self, user_input=None):
         await self.async_set_unique_id(DOMAIN)
         self._abort_if_unique_id_configured()
-        errors = {}
-        if user_input is not None:
-            if error := await self._discover(user_input):
-                errors["base"] = error
-            else:
-                return await self.async_step_routes()
-        return self.async_show_form(
-            step_id="user", data_schema=self._url_schema(user_input), errors=errors
-        )
+        return await super().async_step_user(user_input)
 
     async def async_step_routes(self, user_input=None):
         if user_input is not None:
@@ -115,20 +168,10 @@ class TransportConfigFlow(_StopSteps, config_entries.ConfigFlow, domain=DOMAIN):
 
 
 class StopFlow(_StopSteps, config_entries.ConfigSubentryFlow):
-    async def async_step_user(self, user_input=None):
-        errors = {}
-        if user_input is not None:
-            if error := await self._discover(user_input):
-                errors["base"] = error
-            elif any(
-                s.unique_id == self.snapshot.reference.stop_id
-                for s in self._get_entry().subentries.values()
-            ):
-                errors["base"] = "already_configured"
-            else:
-                return await self.async_step_routes()
-        return self.async_show_form(
-            step_id="user", data_schema=self._url_schema(user_input), errors=errors
+    def _is_duplicate(self):
+        return any(
+            s.unique_id == self.snapshot.reference.stop_id
+            for s in self._get_entry().subentries.values()
         )
 
     async def async_step_routes(self, user_input=None):
@@ -155,7 +198,7 @@ class StopFlow(_StopSteps, config_entries.ConfigSubentryFlow):
                 data=settings,
                 title=settings["alias"] or settings["name"],
             )
-        if error := await self._discover({"url": subentry.data["url"]}):
+        if error := await self._discover({"url": subentry.data["url"]}, check_duplicate=False):
             return self.async_abort(reason=error)
         schema = self._routes_schema(subentry.data)
         if "interval" in subentry.data:

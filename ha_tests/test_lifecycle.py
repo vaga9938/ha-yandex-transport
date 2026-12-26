@@ -86,7 +86,7 @@ async def test_two_cities_from_saved_pages(tmp_path, monkeypatch):
 
     async def fetch(url):
         reference = parse_reference(url)
-        city = "moscow" if url == URL_A else "serpuhov"
+        city = url.split("/")[5]
         html = (fixtures / f"{city}.html").read_text(encoding="utf-8")
         # Both anonymized pages use the same placeholder ID.
         html = html.replace('"stop__123456"', f'"{reference.stop_id}"', 1)
@@ -97,19 +97,33 @@ async def test_two_cities_from_saved_pages(tmp_path, monkeypatch):
     monkeypatch.setattr(hass.data[DOMAIN], "fetch", fetch)
     try:
         flow = hass.config_entries.flow
-        result = await flow.async_init(DOMAIN, context={"source": "user"}, data={"url": URL_A})
+        result = await flow.async_init(DOMAIN, context={"source": "user"})
+        result = await flow.async_configure(result["flow_id"], {})
+        assert result["errors"]["base"] == "choose_city_or_url"
+        result = await flow.async_configure(result["flow_id"], {"city": "moscow"})
+        assert result["step_id"] == "stop"
+        result = await flow.async_configure(result["flow_id"], {"stop": "stop__9887464"})
         assert result["description_placeholders"]["region"] == "moscow"
         result = await flow.async_configure(result["flow_id"], {"alias": "Moscow"})
         entry = result["result"]
         await hass.async_block_till_done()
         subflows = hass.config_entries.subentries
         result = await subflows.async_init(
-            (entry.entry_id, "stop"), context={"source": "user"}, data={"url": URL_B}
+            (entry.entry_id, "stop"), context={"source": "user"}, data={"city": "serpuhov"}
         )
+        assert result["step_id"] == "stop"
+        assert result["data_schema"]({"stop": "stop__9688757"})["stop"] == "stop__9688757"
+        result = await subflows.async_configure(result["flow_id"], {"stop": "stop__9673085"})
         assert result["description_placeholders"]["region"] == "serpuhov"
         result = await subflows.async_configure(result["flow_id"], {"alias": "Serpuhov"})
         assert result["type"] == "create_entry"
         await hass.async_block_till_done()
+        result = await subflows.async_init(
+            (entry.entry_id, "stop"), context={"source": "user"}, data={"city": "moscow"}
+        )
+        result = await subflows.async_configure(result["flow_id"], {"stop": "stop__9887464"})
+        assert result["errors"]["base"] == "already_configured"
+        assert result["step_id"] == "stop"
         entities = er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id)
         assert len(entities) == 5 + 71 + 2
         assert len(dr.async_entries_for_config_entry(dr.async_get(hass), entry.entry_id)) == 2

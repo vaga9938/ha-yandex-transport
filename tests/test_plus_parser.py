@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from custom_components.yandex_transport_plus.catalog import CITIES
 from custom_components.yandex_transport_plus.parser import (
     InvalidPage,
     InvalidStop,
@@ -16,6 +17,16 @@ from custom_components.yandex_transport_plus.routes import route_labels
 
 FETCHED = datetime(2026, 12, 19, 21, 0, tzinfo=UTC)
 REF = parse_reference("https://yandex.ru/maps/213/moscow/stops/stop__123456/")
+
+
+def test_catalog_stop_urls_are_valid_and_unique():
+    seen = set()
+    for city in CITIES.values():
+        assert city["ru"] and city["en"] and city["stops"]
+        for stop_id, (name, url) in city["stops"].items():
+            assert name and parse_reference(url).stop_id == stop_id
+            assert stop_id not in seen
+            seen.add(stop_id)
 
 
 def thread(identifier, destination, events):
