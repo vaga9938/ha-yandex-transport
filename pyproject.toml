@@ -1,6 +1,6 @@
 [project]
 name = "yandex-transport-plus"
-version = "0.3.0"
+version = "0.4.0"
 description = "Community Home Assistant integration for public transport"
 requires-python = ">=3.12"
 
@@ -30,6 +30,7 @@ omit = [
     "custom_components/yandex_transport_plus/config_flow.py",
     "custom_components/yandex_transport_plus/sensor.py",
     "custom_components/yandex_transport_plus/coordinator.py",
+    "custom_components/yandex_transport_plus/directory.py",
 ]
 
 [tool.coverage.report]
