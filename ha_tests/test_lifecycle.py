@@ -19,7 +19,13 @@ from homeassistant.helpers import entity_registry as er
 from custom_components.yandex_transport_plus.client import SourceError
 from custom_components.yandex_transport_plus.const import DOMAIN
 from custom_components.yandex_transport_plus.diagnostics import async_get_config_entry_diagnostics
-from custom_components.yandex_transport_plus.parser import Arrival, Route, Snapshot, parse_reference
+from custom_components.yandex_transport_plus.parser import (
+    Arrival,
+    Route,
+    Snapshot,
+    parse_reference,
+    parse_stop,
+)
 
 URL_A = "https://yandex.ru/maps/213/moscow/stops/stop__123456/"
 URL_B = "https://yandex.ru/maps/10754/serpuhov/stops/stop__234567/"
@@ -67,6 +73,55 @@ async def setup_hass(path, monkeypatch):
     assert await async_from_config_dict(config, hass) is hass
     await hass.async_start()
     return hass
+
+
+@pytest.mark.asyncio
+async def test_two_cities_from_saved_pages(tmp_path, monkeypatch):
+    hass = await setup_hass(tmp_path, monkeypatch)
+    fixtures = Path(__file__).parents[1] / "tests" / "fixtures"
+
+    async def fetch(url):
+        reference = parse_reference(url)
+        city = "moscow" if url == URL_A else "serpuhov"
+        html = (fixtures / f"{city}.html").read_text(encoding="utf-8")
+        # Both anonymized pages use the same placeholder ID.
+        html = html.replace('"stop__123456"', f'"{reference.stop_id}"', 1)
+        snapshot = parse_stop(html, reference, datetime.now(UTC))
+        # Replay an archived page as fresh without asserting live arrival times.
+        return replace(snapshot, observed_at=snapshot.fetched_at)
+
+    monkeypatch.setattr(hass.data[DOMAIN], "fetch", fetch)
+    try:
+        flow = hass.config_entries.flow
+        result = await flow.async_init(DOMAIN, context={"source": "user"}, data={"url": URL_A})
+        assert result["description_placeholders"]["region"] == "moscow"
+        result = await flow.async_configure(result["flow_id"], {"alias": "Moscow"})
+        entry = result["result"]
+        await hass.async_block_till_done()
+        subflows = hass.config_entries.subentries
+        result = await subflows.async_init(
+            (entry.entry_id, "stop"), context={"source": "user"}, data={"url": URL_B}
+        )
+        assert result["description_placeholders"]["region"] == "serpuhov"
+        result = await subflows.async_configure(result["flow_id"], {"alias": "Serpuhov"})
+        assert result["type"] == "create_entry"
+        await hass.async_block_till_done()
+        entities = er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id)
+        assert len(entities) == 5 + 71 + 2
+        assert len(dr.async_entries_for_config_entry(dr.async_get(hass), entry.entry_id)) == 2
+        summaries = [
+            hass.states.get(entity.entity_id)
+            for entity in entities
+            if entity.unique_id.endswith(":summary")
+        ]
+        assert {
+            state.attributes["region"]: len(state.attributes["routes"]) for state in summaries
+        } == {
+            "moscow": 5,
+            "serpuhov": 71,
+        }
+    finally:
+        await hass.async_stop(force=True)
 
 
 @pytest.mark.asyncio
