@@ -10,11 +10,13 @@
 
 1. Настройки → Устройства и службы → Добавить интеграцию → Yandex Transport Plus.
 2. Откройте в Яндекс Картах нужную остановку и скопируйте полную HTTPS-ссылку на карточку `/maps/<регион>/<город>/stops/<id>/`.
-3. Проверьте найденную остановку и выберите нужные направления. Пустой выбор оставляет сводный сенсор без отслеживаемых маршрутов.
-4. На странице интеграции добавьте другие остановки штатной кнопкой добавления подзаписи. В каждой можно изменить название и выбор маршрутов. Удаление выполняется средствами HA.
-5. В параметрах интеграции настройте общий интервал опроса (120 секунд по умолчанию, минимум 60).
+3. Проверьте найденную остановку и выберите направления. Включите «Все маршруты, включая новые», чтобы автоматически добавлять сенсоры при появлении новых направлений. При включённом переключателе список выбора игнорируется. В ручном режиме пустой выбор оставляет только сводный сенсор. Ранее настроенные остановки сохраняют ручной выбор.
+4. На странице интеграции добавьте другие остановки штатной кнопкой добавления подзаписи. Для каждой можно изменить название, режим выбора и интервал. Удаление выполняется средствами HA.
+5. Задайте интервал от 60 до 540 секунд. Пустое поле у остановки означает общий интервал из параметров интеграции (по умолчанию 120 секунд). Верхняя граница оставляет запас до устаревания данных через 600 секунд.
 
-Для P0 доступны URL двух наблюдаемых форматов: `stop__<число>` и числовой ID в полном URL. Поиск по одному ID, поиск города и остановок, nearby и динамический режим всех будущих маршрутов ещё не подтверждены/не реализованы. Отсутствие рейсов не равнозначно ошибке запроса. При ошибке используется последний снимок со статусом stale до порога 600 секунд. В случае 401/403/капчи опрос источника приостанавливается до рестарта HA; при 429 действует задержка источника.
+При исчезновении направления сенсор сохраняет свой идентификатор, показывает `unknown` и `route_present=false`. После возвращения направления тот же сенсор снова получает данные. Чтобы убрать его, переключитесь на ручной выбор и исключите направление из списка.
+
+Поддерживаются полные URL с `stop__<число>` или числовым ID. Для поиска по одному ID, городу, названию и координатам пока нужен подтверждённый источник. При ошибке используется последний снимок со статусом stale до порога 600 секунд. В случае 401/403/капчи опрос источника приостанавливается до рестарта HA. При 429 действует задержка источника.
 
 ## Карточки
 
@@ -48,7 +50,7 @@ node --check custom_components/yandex_transport_plus/www/transport-card.js
 
 An unofficial Home Assistant integration based on public Yandex Maps stop pages. Development preview, HA 2026.12.0 minimum; see [STATUS](docs/STATUS.md) for verified features and pending tests.
 
-Install as a HACS custom integration once the repository is available, or copy `custom_components/yandex_transport_plus` into a separate test HA installation. Add the integration from Settings → Devices & services, paste a complete HTTPS Yandex Maps stop URL and select route directions. Add, edit and remove stops as native config subentries. Global polling interval is configured through the integration options (default 120 seconds, minimum 60).
+Add `vaga9938/ha-yandex-transport` as a custom HACS integration or copy `custom_components/yandex_transport_plus` into a separate HA test installation. From Settings → Devices & services, add the integration and paste a full HTTPS Yandex Maps stop URL. Manage stops as native config subentries. Select individual directions or enable “All routes, including new ones” to automatically add sensors for new directions. Existing stops keep their manual selection. Missing directions retain their sensor IDs and report `unknown` with `route_present=false` until they return. Set a polling interval of 60–540 seconds per stop or leave it blank to inherit the global option (default 120 seconds).
 
 Add the compact or detailed Yandex Transport Plus dashboard card and select a stop summary sensor. No external CDN. The card displays destination, transport type, stop-local arrival times, forecast/schedule and stale status. Source errors are distinguished from valid empty timetables. Automatic city/stop discovery, nearby, bare IDs and automatic migration are not implemented. After a successful HACS upgrade restart HA; remove the integration before uninstalling its files, and remove dashboard cards or manually configured resources.
 

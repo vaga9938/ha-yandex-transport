@@ -7,6 +7,8 @@ from datetime import UTC, datetime, timedelta, timezone
 from html.parser import HTMLParser
 from urllib.parse import urlsplit, urlunsplit
 
+PARSER_VERSION = 1
+
 
 class InvalidStop(ValueError):
     """The supplied reference is not a supported stop URL."""

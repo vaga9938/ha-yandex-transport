@@ -13,6 +13,7 @@ from homeassistant.bootstrap import async_from_config_dict
 from homeassistant.components.frontend import DATA_EXTRA_MODULE_URL
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
+from homeassistant.data_entry_flow import InvalidData
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 
@@ -36,6 +37,7 @@ class FixtureClient:
 
     def __init__(self):
         self.fail_urls = set()
+        self.add_route = False
 
     async def fetch(self, url):
         if url in self.fail_urls:
@@ -48,6 +50,8 @@ class FixtureClient:
             Route("1", "a", "7", "bus", "A", arrivals),
             Route("1", "b", "7", "bus", "B", arrivals),
         )
+        if self.add_route:
+            routes += (Route("2", "c", "12", "minibus", "C", arrivals),)
         return Snapshot(reference, region, region, now, now, routes)
 
 
@@ -125,6 +129,89 @@ async def test_two_cities_from_saved_pages(tmp_path, monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_all_routes_and_per_stop_interval(tmp_path, monkeypatch):
+    hass = await setup_hass(tmp_path, monkeypatch)
+    try:
+        flow = hass.config_entries.flow
+        result = await flow.async_init(DOMAIN, context={"source": "user"}, data={"url": URL_A})
+        schema = result["data_schema"]
+        for seconds in (59, 541):
+            with pytest.raises(InvalidData):
+                await flow.async_configure(result["flow_id"], {"interval": seconds})
+        for seconds in (60, 540):
+            assert schema({"interval": seconds})["interval"] == seconds
+        result = await flow.async_configure(
+            result["flow_id"], {"all_routes": True, "routes": [], "interval": 180}
+        )
+        entry = result["result"]
+        await hass.async_block_till_done()
+        subflows = hass.config_entries.subentries
+        result = await subflows.async_init(
+            (entry.entry_id, "stop"), context={"source": "user"}, data={"url": URL_B}
+        )
+        result = await subflows.async_configure(result["flow_id"], {"routes": ["bus:1:b"]})
+        assert result["type"] == "create_entry"
+        await hass.async_block_till_done()
+        first, second = entry.runtime_data.values()
+        assert first.interval == 180
+        assert second.interval == 120
+        options = hass.config_entries.options
+        result = await options.async_init(entry.entry_id)
+        result = await options.async_configure(result["flow_id"], {"interval": 240})
+        assert result["type"] == "create_entry"
+        await hass.async_block_till_done()
+        first, second = entry.runtime_data.values()
+        assert first.interval == 180
+        assert second.interval == 240
+        registry = er.async_get(hass)
+        new_id = "stop__123456:route:minibus:2:c"
+        hass.data[DOMAIN].add_route = True
+        await first.async_refresh()
+        await second.async_refresh()
+        await first.async_refresh()
+        await hass.async_block_till_done()
+        entities = er.async_entries_for_config_entry(registry, entry.entry_id)
+        assert len(entities) == 6
+        new_sensor = next(entity.entity_id for entity in entities if entity.unique_id == new_id)
+        assert hass.states.get(new_sensor).attributes["route_present"]
+        assert len(second.route_labels) == 1
+        diagnostics = await async_get_config_entry_diagnostics(hass, entry)
+        assert diagnostics["parser_version"] == 1
+        assert [stop["request_status"] for stop in diagnostics["stops"]] == ["ok", "ok"]
+        assert [stop["interval_seconds"] for stop in diagnostics["stops"]] == [180, 240]
+        assert [stop["selected_routes"] for stop in diagnostics["stops"]] == [3, 1]
+        assert "minibus:2:c" not in str(diagnostics)
+        hass.data[DOMAIN].add_route = False
+        await first.async_refresh()
+        assert hass.states.get(new_sensor).state == "unknown"
+        assert not hass.states.get(new_sensor).attributes["route_present"]
+        await hass.config_entries.async_reload(entry.entry_id)
+        await hass.async_block_till_done()
+        assert not hass.states.get(new_sensor).attributes["route_present"]
+        first = entry.runtime_data[first.subentry.subentry_id]
+        hass.data[DOMAIN].add_route = True
+        await first.async_refresh()
+        assert hass.states.get(new_sensor).attributes["route_present"]
+        result = await subflows.async_init(
+            (entry.entry_id, "stop"),
+            context={"source": "reconfigure", "subentry_id": first.subentry.subentry_id},
+        )
+        schema = result["data_schema"]
+        assert schema({})["all_routes"]
+        assert schema({})["routes"] == ["bus:1:a", "bus:1:b", "minibus:2:c"]
+        result = await subflows.async_configure(
+            result["flow_id"], {"all_routes": False, "routes": ["bus:1:a"]}
+        )
+        assert result["type"] == "abort"
+        await hass.async_block_till_done()
+        assert entry.runtime_data[first.subentry.subentry_id].interval == 240
+        assert registry.async_get(new_sensor) is None
+        assert len(er.async_entries_for_config_entry(registry, entry.entry_id)) == 4
+    finally:
+        await hass.async_stop(force=True)
+
+
+@pytest.mark.asyncio
 async def test_two_stops_add_edit_remove_reload(tmp_path, monkeypatch):
     hass = await setup_hass(tmp_path, monkeypatch)
     try:
@@ -184,6 +271,9 @@ async def test_two_stops_add_edit_remove_reload(tmp_path, monkeypatch):
         hass.data[DOMAIN].fail_urls.add(URL_A)
         await first.async_refresh()
         assert first.stale
+        diagnostics = await async_get_config_entry_diagnostics(hass, entry)
+        assert diagnostics["stops"][0]["request_status"] == "error"
+        assert diagnostics["stops"][0]["consecutive_failures"] == 1
         assert hass.states.get(initial["stop__123456:summary"]).attributes["stale"]
         assert not hass.states.get(initial["stop__234567:summary"]).attributes["stale"]
         first.data = replace(first.data, fetched_at=datetime.now(UTC) - timedelta(minutes=11))
@@ -204,6 +294,7 @@ async def test_two_stops_add_edit_remove_reload(tmp_path, monkeypatch):
             context={"source": "reconfigure", "subentry_id": second.subentry_id},
         )
         assert result["step_id"] == "reconfigure"
+        assert result["data_schema"]({})["routes"] == ["bus:1:b"]
         result = await subflows.async_configure(
             result["flow_id"], {"alias": "Edited", "routes": ["bus:1:a"]}
         )

@@ -12,6 +12,7 @@ from custom_components.yandex_transport_plus.parser import (
     parse_reference,
     parse_stop,
 )
+from custom_components.yandex_transport_plus.routes import route_labels
 
 FETCHED = datetime(2026, 12, 19, 21, 0, tzinfo=UTC)
 REF = parse_reference("https://yandex.ru/maps/213/moscow/stops/stop__123456/")
@@ -127,3 +128,6 @@ def test_sanitized_real_source_fixture(city, count, types):
     assert len(snapshot.routes) == count
     assert {route.transport_type for route in snapshot.routes} == types
     assert len({route.id for route in snapshot.routes}) == count
+    for language in ("ru", "en"):
+        labels = route_labels(snapshot.routes, language)
+        assert len(set(labels.values())) == count

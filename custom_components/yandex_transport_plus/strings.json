@@ -12,7 +12,9 @@
         "description": "{name} · {region}",
         "data": {
           "alias": "Display name (optional)",
-          "routes": "Select routes"
+          "routes": "Select routes",
+          "interval": "Interval in seconds (60–540, blank uses global setting)",
+          "all_routes": "All routes, including new ones (ignore selection)"
         }
       }
     },
@@ -45,7 +47,9 @@
           "description": "{name} · {region}",
           "data": {
             "alias": "Display name (optional)",
-            "routes": "Select routes"
+            "routes": "Select routes",
+            "interval": "Interval in seconds (60–540, blank uses global setting)",
+            "all_routes": "All routes, including new ones (ignore selection)"
           }
         },
         "reconfigure": {
@@ -53,7 +57,9 @@
           "description": "{name} · {region}",
           "data": {
             "alias": "Display name (optional)",
-            "routes": "Select routes"
+            "routes": "Select routes",
+            "interval": "Interval in seconds (60–540, blank uses global setting)",
+            "all_routes": "All routes, including new ones (ignore selection)"
           }
         }
       },
@@ -76,7 +82,7 @@
       "init": {
         "title": "Global settings",
         "data": {
-          "interval": "Polling interval (seconds)"
+          "interval": "Polling interval (60–540 seconds)"
         }
       }
     }

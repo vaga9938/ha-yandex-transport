@@ -1,5 +1,7 @@
 """Redacted integration diagnostics."""
 
+from .parser import PARSER_VERSION
+
 
 async def async_get_config_entry_diagnostics(hass, entry):
     stops = []
@@ -8,7 +10,12 @@ async def async_get_config_entry_diagnostics(hass, entry):
         data = coordinator.data if coordinator else None
         stops.append(
             {
-                "selected_routes": len(subentry.data["routes"]),
+                "all_routes": subentry.data.get("all_routes", False),
+                "interval_seconds": coordinator.interval if coordinator else None,
+                "request_status": coordinator.request_status if coordinator else "inactive",
+                "selected_routes": len(
+                    coordinator.route_labels if coordinator else subentry.data["routes"]
+                ),
                 "available": bool(data and coordinator.last_update_success),
                 "stale": coordinator.stale if coordinator else None,
                 "consecutive_failures": coordinator.failures if coordinator else None,
@@ -19,4 +26,4 @@ async def async_get_config_entry_diagnostics(hass, entry):
                 else [],
             }
         )
-    return {"stop_count": len(stops), "stops": stops}
+    return {"parser_version": PARSER_VERSION, "stop_count": len(stops), "stops": stops}
