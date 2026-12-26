@@ -4,11 +4,15 @@ Developed by an OpenAI Codex assistant.
 
 Неофициальная интеграция Home Assistant для общественного транспорта по данным публичных карточек Яндекс Карт. Форк [yandex_bus_arkhangelsk](https://github.com/Gakuzi/yandex_bus_arkhangelsk) автора Gakuzi (MIT).
 
-**Статус:** предварительная версия разработки 0.4.1. Состояние проверок и ограничения — в [docs/STATUS.md](docs/STATUS.md). Требуемый минимум HA — 2026.12.0, более старые версии не проверены.
+**Версия 0.4.2** для России. Состояние проверок и ограничения — в [docs/STATUS.md](docs/STATUS.md). Требуемый минимум HA — 2026.12.0, более старые версии не проверены.
 
 ## Установка и настройка
 
-Для проверки предварительной версии репозитория `vaga9938/ha-yandex-transport` в GitHub добавьте его в HACS → Пользовательские репозитории → Интеграция, загрузите компонент и перезапустите HA. Для локального тестирования скопируйте только `custom_components/yandex_transport_plus` в тестовый каталог `custom_components` и перезапустите тестовый HA.
+<!-- ha-marketplace:exclude-start -->
+[![Открыть в Home Assistant Marketplace](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=vaga9938&repository=ha-yandex-transport&category=integration)
+
+Откройте ссылку выше или добавьте `https://github.com/vaga9938/ha-yandex-transport` в Marketplace как пользовательскую интеграцию. Для добавления по ссылке подключите GitHub в Marketplace. Установите компонент и перезапустите Home Assistant.
+<!-- ha-marketplace:exclude-end -->
 
 **Поиск по городам экспериментальный.** Списки остановок и направлений могут быть неполными. Для надёжного выбора скопируйте полную HTTPS-ссылку на карточку остановки в Яндекс Картах. ID находится в части `/stops/<id>/`. Если у остановки несколько платформ, откройте нужную платформу на карте и скопируйте её ссылку.
 
@@ -64,9 +68,13 @@ node --check custom_components/yandex_transport_plus/www/transport-card.js
 
 ## English
 
-An unofficial Home Assistant integration based on public Yandex Maps stop pages. Development preview, HA 2026.12.0 minimum; see [STATUS](docs/STATUS.md) for verified features and pending tests.
+An unofficial Home Assistant integration based on public Yandex Maps stop pages. Version 0.4.2 for Russia requires HA 2026.12.0 or newer. See [STATUS](docs/STATUS.md) for verified features and pending tests.
 
-Add `vaga9938/ha-yandex-transport` as a custom HACS integration or copy `custom_components/yandex_transport_plus` into a separate HA test installation. From Settings → Devices & services, add the integration and choose a city and stop or paste a full HTTPS Yandex Maps stop URL. For Moscow and Saint Petersburg, choose a district or All districts. The stop list automatically includes stops along the routes, including possible stops in nearby towns. The integration checks the actual city when you choose a stop. Manage stops as native config subentries. Select individual directions or enable “All routes, including new ones” to automatically add sensors for new directions. Existing stops keep their manual selection. Missing directions retain their sensor IDs and report `unknown` with `route_present=false` until they return. Set a polling interval of 60–540 seconds per stop or leave it blank to inherit the global option (default 120 seconds).
+<!-- ha-marketplace:exclude-start -->
+Use the Marketplace badge above or add https://github.com/vaga9938/ha-yandex-transport as a custom integration with GitHub connected. Install and restart Home Assistant.
+<!-- ha-marketplace:exclude-end -->
+
+From Settings → Devices & services, add the integration and choose a city and stop or paste a full HTTPS Yandex Maps stop URL. For Moscow and Saint Petersburg, choose a district or All districts. The stop list automatically includes stops along the routes, including possible stops in nearby towns. The integration checks the actual city when you choose a stop. Manage stops as native config subentries. Select individual directions or enable “All routes, including new ones” to automatically add sensors for new directions. Existing stops keep their manual selection. Missing directions retain their sensor IDs and report `unknown` with `route_present=false` until they return. Set a polling interval of 60–540 seconds per stop or leave it blank to inherit the global option (default 120 seconds).
 
 Add the compact or detailed Yandex Transport Plus dashboard card and select a stop summary sensor. No external CDN. The card displays destination, transport type, stop-local arrival times, forecast/schedule and stale status. Arrivals advance locally without extra requests. The separate **Data as of** sensor keeps the last confirmed timestamp across failures. Cards show relative age and the exact update time in the HA time zone. Empty valid timetables yield `unknown`. Failed requests, malformed pages and expired snapshots yield `unavailable` without arrivals. Data expires 600 seconds after the earlier of observation and receipt, with 30 seconds of tolerated clock skew. Changes to one stop preserve the others. A single shared queue spaces request starts by at least 10 seconds. HTTP 429 and 503 pause the queue according to `Retry-After` (minimum 60 seconds, default 300). HTTP 401, 403 or CAPTCHA suspend polling until HA restarts. Recorder omits the summary's large `routes` array. City-wide search, nearby, bare IDs and automatic migration are not implemented. After a successful HACS upgrade restart HA; remove the integration before uninstalling its files, and remove dashboard cards or manually configured resources.
 
