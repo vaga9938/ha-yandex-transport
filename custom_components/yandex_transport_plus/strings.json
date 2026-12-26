@@ -18,10 +18,11 @@
         }
       },
       "city_url": {
-        "title": "Stop URL",
-        "description": "{city} · No verified stops are listed yet. Paste the full Yandex Maps stop URL.",
+        "title": "Select a stop",
+        "description": "{city} · Choose a matching stop if one is listed, or paste its full Yandex Maps URL. The city and routes are verified before saving.",
         "data": {
-          "url": "Yandex Maps stop URL"
+          "url": "Yandex Maps stop URL",
+          "stop": "Matching stop"
         }
       },
       "district": {
@@ -33,9 +34,10 @@
       },
       "stop": {
         "title": "Choose a stop",
-        "description": "{city} · Select a stop by name. Routes may also serve nearby towns. The city is verified after selection.",
+        "description": "{city} · Select a stop or paste a URL. Stops sharing a name show platform or destination when known. The list may include stops in nearby localities.",
         "data": {
-          "stop": "Stop"
+          "stop": "Stop",
+          "url": "Yandex Maps stop URL"
         }
       },
       "routes": {
@@ -56,7 +58,8 @@
       "already_configured": "This stop is already configured.",
       "choose_city_or_url": "Choose a city or enter a stop URL.",
       "wrong_city": "This stop belongs to a different city. Check the URL in Yandex Maps.",
-      "city_not_found": "No locality found. Check the prefix or paste a stop URL."
+      "city_not_found": "No locality found. Check the prefix or paste a stop URL.",
+      "choose_stop_or_url": "Select a stop or paste its URL."
     },
     "abort": {
       "already_configured": "The integration is already configured."
@@ -87,10 +90,11 @@
           }
         },
         "city_url": {
-          "title": "Stop URL",
-          "description": "{city} · No verified stops are listed yet. Paste the full Yandex Maps stop URL.",
+          "title": "Select a stop",
+          "description": "{city} · Choose a matching stop if one is listed, or paste its full Yandex Maps URL. The city and routes are verified before saving.",
           "data": {
-            "url": "Yandex Maps stop URL"
+            "url": "Yandex Maps stop URL",
+            "stop": "Matching stop"
           }
         },
         "district": {
@@ -102,9 +106,10 @@
         },
         "stop": {
           "title": "Choose a stop",
-          "description": "{city} · Select a stop by name. Routes may also serve nearby towns. The city is verified after selection.",
+          "description": "{city} · Select a stop or paste a URL. Stops sharing a name show platform or destination when known. The list may include stops in nearby localities.",
           "data": {
-            "stop": "Stop"
+            "stop": "Stop",
+            "url": "Yandex Maps stop URL"
           }
         },
         "routes": {
@@ -135,7 +140,8 @@
         "already_configured": "This stop is already configured.",
         "choose_city_or_url": "Choose a city or enter a stop URL.",
         "wrong_city": "This stop belongs to a different city. Check the URL in Yandex Maps.",
-        "city_not_found": "No locality found. Check the prefix or paste a stop URL."
+        "city_not_found": "No locality found. Check the prefix or paste a stop URL.",
+        "choose_stop_or_url": "Select a stop or paste its URL."
       },
       "abort": {
         "blocked": "The source rejected access. Requests are suspended.",

@@ -7,7 +7,7 @@ from datetime import UTC, datetime, timedelta, timezone
 from html.parser import HTMLParser
 from urllib.parse import urlsplit, urlunsplit
 
-PARSER_VERSION = 3
+PARSER_VERSION = 4
 
 
 class InvalidStop(ValueError):
@@ -60,6 +60,8 @@ class Snapshot:
     routes: tuple[Route, ...]
     related_stops: tuple[RelatedStop, ...] = ()
     city_name: str | None = None
+    platform: str | None = None
+    locality: str | None = None
 
 
 def parse_reference(raw: str) -> StopReference:
@@ -133,6 +135,20 @@ def _arrival(event: dict) -> Arrival | None:
     return None
 
 
+def _add_related_stop(related, item, current_id):
+    if not isinstance(item, dict):
+        return
+    stop_id = str(item.get("id", ""))
+    name = item.get("name")
+    if (
+        stop_id != current_id
+        and re.fullmatch(r"(?:stop__)?\d+", stop_id)
+        and isinstance(name, str)
+        and name.strip()
+    ):
+        related.setdefault(stop_id, RelatedStop(stop_id, name.strip()))
+
+
 def parse_stop(html: str, reference: StopReference, fetched_at: datetime) -> Snapshot:
     """Parse only the referenced stop, retaining separate lines and directions."""
     if fetched_at.tzinfo is None or fetched_at.utcoffset() is None:
@@ -157,6 +173,10 @@ def parse_stop(html: str, reference: StopReference, fetched_at: datetime) -> Sna
             raise InvalidPage("Invalid stop metadata")
         routes = {}
         related = {}
+        composite_name = stop.get("compositeName")
+        platform = (
+            composite_name.get("additionalName") if isinstance(composite_name, dict) else None
+        )
         for transport in transports:
             for thread in transport["threads"]:
                 if not all(
@@ -175,15 +195,7 @@ def parse_stop(html: str, reference: StopReference, fetched_at: datetime) -> Sna
                 )
                 essential = thread.get("EssentialStops", [])
                 for item in essential:
-                    stop_id = str(item.get("id", ""))
-                    stop_name = item.get("name")
-                    if (
-                        stop_id != reference.stop_id
-                        and re.fullmatch(r"(?:stop__)?\d+", stop_id)
-                        and isinstance(stop_name, str)
-                        and stop_name.strip()
-                    ):
-                        related.setdefault(stop_id, RelatedStop(stop_id, stop_name.strip()))
+                    _add_related_stop(related, item, reference.stop_id)
                 destination = next(
                     (item["name"] for item in essential if item.get("info", {}).get("lastStop")),
                     None,
@@ -199,6 +211,13 @@ def parse_stop(html: str, reference: StopReference, fetched_at: datetime) -> Sna
                 if route.id in routes:
                     raise InvalidPage("Duplicate route direction identity")
                 routes[route.id] = route
+        search_result = stop.get("searchResult")
+        nearby = search_result.get("stops") if isinstance(search_result, dict) else None
+        address = search_result.get("compositeAddress") if isinstance(search_result, dict) else None
+        locality = address.get("locality") if isinstance(address, dict) else None
+        if isinstance(nearby, list):
+            for item in nearby:
+                _add_related_stop(related, item, reference.stop_id)
     except (AttributeError, KeyError, TypeError, ValueError, OverflowError, OSError) as err:
         if isinstance(err, InvalidPage):
             raise
@@ -212,4 +231,6 @@ def parse_stop(html: str, reference: StopReference, fetched_at: datetime) -> Sna
         tuple(routes.values()),
         tuple(related.values()),
         city_name if isinstance(city_name, str) else None,
+        platform.strip() if isinstance(platform, str) and platform.strip() else None,
+        locality.strip() if isinstance(locality, str) and locality.strip() else None,
     )
