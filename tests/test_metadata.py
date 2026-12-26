@@ -1,6 +1,7 @@
 """Local packaging checks; the remote HACS Action is separate."""
 
 import json
+import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).parents[1]
@@ -18,6 +19,8 @@ def test_hacs_layout_and_release_metadata():
     manifest = read_json(manifests[0])
     assert manifest["domain"] == DOMAIN
     assert manifest["version"] == (ROOT / "VERSION").read_text().strip()
+    with (ROOT / "pyproject.toml").open("rb") as project:
+        assert manifest["version"] == tomllib.load(project)["project"]["version"]
     assert {"name", "documentation", "issue_tracker", "codeowners", "version"} <= manifest.keys()
     assert read_json(ROOT / "hacs.json")["homeassistant"] == "2026.12.0"
     assert "Copyright (c) 2026 Gakuzi" in (ROOT / "LICENSE").read_text()
