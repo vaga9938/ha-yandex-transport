@@ -1,5 +1,7 @@
 """Native config entry and stop subentry flows."""
 
+from collections import Counter
+
 import voluptuous as vol
 from homeassistant import config_entries
 from homeassistant.core import callback
@@ -17,6 +19,23 @@ _INTERVAL = vol.All(vol.Coerce(int), vol.Range(min=MIN_INTERVAL, max=MAX_INTERVA
 
 
 class _StopSteps:
+    @property
+    def language(self):
+        return "ru" if self.hass.config.language == "ru" else "en"
+
+    def _catalog(self):
+        cities = {key: (city[self.language], dict(city["stops"])) for key, city in CITIES.items()}
+        self.active_stops = {}
+        for entry in self.hass.config_entries.async_entries(DOMAIN):
+            for subentry in entry.get_subentries_of_type("stop"):
+                data = subentry.data
+                _, stops = cities.setdefault(data["region"], (data["region"], {}))
+                stops[subentry.unique_id] = (data["name"], data["url"])
+                coordinator = getattr(entry, "runtime_data", {}).get(subentry.subentry_id)
+                if coordinator:
+                    self.active_stops[subentry.unique_id] = coordinator
+        return cities
+
     async def _discover(self, user_input, *, check_duplicate=True):
         try:
             self.snapshot = await get_client(self.hass).fetch(user_input["url"])
@@ -26,12 +45,12 @@ class _StopSteps:
             return "blocked"
         except SourceError:
             return "cannot_connect"
-        if check_duplicate and self._is_duplicate():
+        if check_duplicate and self.snapshot.reference.stop_id in self._configured_ids():
             return "already_configured"
         return None
 
-    def _is_duplicate(self):
-        return False
+    def _configured_ids(self):
+        return set()
 
     def _select(self, options):
         return SelectSelector(
@@ -46,7 +65,7 @@ class _StopSteps:
 
     async def async_step_user(self, user_input=None):
         errors = {}
-        self.language = "ru" if self.hass.config.language == "ru" else "en"
+        self.cities = self._catalog()
         if user_input is not None:
             if user_input.get("url", "").strip():
                 if not (error := await self._discover(user_input)):
@@ -57,7 +76,7 @@ class _StopSteps:
                 return await self.async_step_stop()
             else:
                 errors["base"] = "choose_city_or_url"
-        labels = {key: city[self.language] for key, city in CITIES.items()}
+        labels = {key: city[0] for key, city in self.cities.items()}
         schema = vol.Schema(
             {
                 vol.Optional("city"): self._select(labels),
@@ -71,22 +90,67 @@ class _StopSteps:
         )
 
     async def async_step_stop(self, user_input=None):
-        city = CITIES[self.city]
-        stops = city["stops"]
+        city, stops = self.cities[self.city]
         errors = {}
         if user_input is not None:
-            url = stops[user_input["stop"]][1]
-            if not (error := await self._discover({"url": url})):
-                if self.snapshot.region == self.city:
-                    return await self.async_step_routes()
+            stop_id = user_input["stop"]
+            url = stops[stop_id][1]
+            browse = user_input["browse_routes"]
+            active = self.active_stops.get(stop_id)
+            if browse and active and active.data and not active.stale:
+                self.snapshot = active.data
+                error = None
+            else:
+                error = await self._discover({"url": url}, check_duplicate=not browse)
+            if not error and self.snapshot.region != self.city:
                 error = "wrong_city"
+            if not error and not browse:
+                return await self.async_step_routes()
+            if not error:
+                self.anchor = self.snapshot
+                configured = self._configured_ids()
+                self.related = {
+                    stop.stop_id: stop.name
+                    for stop in self.anchor.related_stops
+                    if stop.stop_id not in configured
+                }
+                if self.related:
+                    return await self.async_step_related()
+                error = "no_related"
             errors["base"] = error
         labels = {key: stop[0] for key, stop in stops.items()}
-        schema = vol.Schema({vol.Required("stop"): self._select(labels)})
+        schema = vol.Schema(
+            {
+                vol.Required("stop"): self._select(labels),
+                vol.Optional("browse_routes", default=False): bool,
+            }
+        )
         return self.async_show_form(
             step_id="stop",
             data_schema=self.add_suggested_values_to_schema(schema, user_input),
-            description_placeholders={"city": city[self.language]},
+            description_placeholders={"city": city},
+            errors=errors,
+        )
+
+    async def async_step_related(self, user_input=None):
+        errors = {}
+        if user_input is not None:
+            # The source provides IDs, not city names. Check the selected page before saving.
+            base = self.anchor.reference.url.rsplit("/", 2)[0]
+            url = f"{base}/{user_input['stop']}/"
+            if not (error := await self._discover({"url": url})):
+                return await self.async_step_routes()
+            errors["base"] = error
+        counts = Counter(self.related.values())
+        labels = {
+            key: f"{name} · {key}" if counts[name] > 1 else name
+            for key, name in self.related.items()
+        }
+        schema = vol.Schema({vol.Required("stop"): self._select(labels)})
+        return self.async_show_form(
+            step_id="related",
+            data_schema=self.add_suggested_values_to_schema(schema, user_input),
+            description_placeholders={"name": self.anchor.name},
             errors=errors,
         )
 
@@ -124,7 +188,9 @@ class _StopSteps:
         return settings
 
     def _placeholders(self):
-        return {"name": self.snapshot.name, "region": self.snapshot.region}
+        city = CITIES.get(self.snapshot.region)
+        region = city[self.language] if city else self.snapshot.region
+        return {"name": self.snapshot.name, "region": region}
 
 
 class TransportConfigFlow(_StopSteps, config_entries.ConfigFlow, domain=DOMAIN):
@@ -168,11 +234,8 @@ class TransportConfigFlow(_StopSteps, config_entries.ConfigFlow, domain=DOMAIN):
 
 
 class StopFlow(_StopSteps, config_entries.ConfigSubentryFlow):
-    def _is_duplicate(self):
-        return any(
-            s.unique_id == self.snapshot.reference.stop_id
-            for s in self._get_entry().subentries.values()
-        )
+    def _configured_ids(self):
+        return {s.unique_id for s in self._get_entry().subentries.values()}
 
     async def async_step_routes(self, user_input=None):
         if user_input is not None:

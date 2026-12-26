@@ -11,7 +11,15 @@
       },
       "stop": {
         "title": "Choose a stop",
-        "description": "{city} · Verified catalog stops",
+        "description": "{city} · Choose a stop. Enable the switch below to see other stops on its routes.",
+        "data": {
+          "stop": "Stop",
+          "browse_routes": "Show other stops on these routes"
+        }
+      },
+      "related": {
+        "title": "Stops along the routes",
+        "description": "{name} · The list may include nearby towns. The city and routes will be checked after selection.",
         "data": {
           "stop": "Stop"
         }
@@ -33,7 +41,8 @@
       "cannot_connect": "Could not obtain a valid stop page.",
       "already_configured": "This stop is already configured.",
       "choose_city_or_url": "Choose a city or enter a stop URL.",
-      "wrong_city": "This stop belongs to a different city. Check the URL in Yandex Maps."
+      "wrong_city": "This stop belongs to a different city. Check the URL in Yandex Maps.",
+      "no_related": "No other stops are available on these routes. Choose another stop or turn off the switch."
     },
     "abort": {
       "already_configured": "The integration is already configured."
@@ -57,7 +66,15 @@
         },
         "stop": {
           "title": "Choose a stop",
-          "description": "{city} · Verified catalog stops",
+          "description": "{city} · Choose a stop. Enable the switch below to see other stops on its routes.",
+          "data": {
+            "stop": "Stop",
+            "browse_routes": "Show other stops on these routes"
+          }
+        },
+        "related": {
+          "title": "Stops along the routes",
+          "description": "{name} · The list may include nearby towns. The city and routes will be checked after selection.",
           "data": {
             "stop": "Stop"
           }
@@ -89,7 +106,8 @@
         "cannot_connect": "Could not obtain a valid stop page.",
         "already_configured": "This stop is already configured.",
         "choose_city_or_url": "Choose a city or enter a stop URL.",
-        "wrong_city": "This stop belongs to a different city. Check the URL in Yandex Maps."
+        "wrong_city": "This stop belongs to a different city. Check the URL in Yandex Maps.",
+        "no_related": "No other stops are available on these routes. Choose another stop or turn off the switch."
       },
       "abort": {
         "blocked": "The source rejected access. Requests are suspended.",
