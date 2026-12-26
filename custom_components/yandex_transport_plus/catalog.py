@@ -1,0 +1,142 @@
+"""Verified public stop links. No network access is needed to browse the catalog."""
+
+CITIES = {
+    "arkhangelsk": {
+        "ru": "Архангельск",
+        "en": "Arkhangelsk",
+        "stops": {
+            "1543209162": (
+                "Лесозавод № 3",
+                "https://yandex.ru/maps/20/arkhangelsk/stops/1543209162/",
+            ),
+        },
+    },
+    "serpuhov": {
+        "ru": "Серпухов",
+        "en": "Serpukhov",
+        "stops": {
+            "stop__9673085": (
+                "Автошкола РОСТО",
+                "https://yandex.ru/maps/10754/serpuhov/stops/stop__9673085/",
+            ),
+            "stop__9688757": (
+                "Станция Серпухов",
+                "https://yandex.ru/maps/10754/serpuhov/stops/stop__9688757/",
+            ),
+        },
+    },
+    "obolensk": {
+        "ru": "Оболенск",
+        "en": "Obolensk",
+        "stops": {
+            "stop__9682809": (
+                "Оболенск",
+                "https://yandex.ru/maps/10754/serpuhov/stops/stop__9682809/",
+            ),
+        },
+    },
+    "moscow": {
+        "ru": "Москва",
+        "en": "Moscow",
+        "stops": {
+            "stop__9887464": (
+                "9-я Северная линия",
+                "https://yandex.ru/maps/213/moscow/stops/stop__9887464/",
+            ),
+        },
+    },
+    "kazan": {
+        "ru": "Казань",
+        "en": "Kazan",
+        "stops": {
+            "stop__9669154": (
+                "Проектная улица",
+                "https://yandex.ru/maps/43/kazan/stops/stop__9669154/",
+            ),
+        },
+    },
+    "yekaterinburg": {
+        "ru": "Екатеринбург",
+        "en": "Yekaterinburg",
+        "stops": {
+            "stop__9810882": (
+                "Железнодорожный вокзал",
+                "https://yandex.ru/maps/54/yekaterinburg/stops/stop__9810882/",
+            ),
+        },
+    },
+    "novosibirsk": {
+        "ru": "Новосибирск",
+        "en": "Novosibirsk",
+        "stops": {
+            "stop__9981626": (
+                "Метро Речной вокзал",
+                "https://yandex.ru/maps/65/novosibirsk/stops/stop__9981626/",
+            ),
+        },
+    },
+    "ufa": {
+        "ru": "Уфа",
+        "en": "Ufa",
+        "stops": {
+            "stop__9905444": (
+                "Республиканский выставочный комплекс",
+                "https://yandex.ru/maps/172/ufa/stops/stop__9905444/",
+            ),
+        },
+    },
+    "perm": {
+        "ru": "Пермь",
+        "en": "Perm",
+        "stops": {
+            "stop__9907089": ("ТЭЦ-14", "https://yandex.ru/maps/50/perm/stops/stop__9907089/"),
+        },
+    },
+    "vladivostok": {
+        "ru": "Владивосток",
+        "en": "Vladivostok",
+        "stops": {
+            "stop__9979924": (
+                "Автовокзал",
+                "https://yandex.ru/maps/75/vladivostok/stops/stop__9979924/",
+            ),
+        },
+    },
+    "krasnodar": {
+        "ru": "Краснодар",
+        "en": "Krasnodar",
+        "stops": {
+            "stop__10027225": (
+                "Восточный рынок",
+                "https://yandex.ru/maps/35/krasnodar/stops/stop__10027225/",
+            ),
+        },
+    },
+    "tula": {
+        "ru": "Тула",
+        "en": "Tula",
+        "stops": {
+            "stop__9795975": (
+                "Улица Циолковского",
+                "https://yandex.ru/maps/15/tula/stops/stop__9795975/",
+            ),
+        },
+    },
+    "tver": {
+        "ru": "Тверь",
+        "en": "Tver",
+        "stops": {
+            "stop__9885632": ("Парк Победы", "https://yandex.ru/maps/14/tver/stops/stop__9885632/"),
+        },
+    },
+    "irkutsk": {
+        "ru": "Иркутск",
+        "en": "Irkutsk",
+        "stops": {
+            "stop__9795182": (
+                "Институт зрения",
+                "https://yandex.ru/maps/63/irkutsk/stops/stop__9795182/",
+            ),
+        },
+    },
+}

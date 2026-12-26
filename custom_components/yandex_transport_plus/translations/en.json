@@ -4,7 +4,16 @@
       "user": {
         "title": "Add the first stop",
         "data": {
-          "url": "Yandex Maps stop URL"
+          "city": "City",
+          "url": "Yandex Maps stop URL (optional)"
+        },
+        "description": "Choose a city from the catalog or paste a full stop URL. A URL takes precedence."
+      },
+      "stop": {
+        "title": "Choose a stop",
+        "description": "{city} · Verified catalog stops",
+        "data": {
+          "stop": "Stop"
         }
       },
       "routes": {
@@ -22,7 +31,9 @@
       "invalid_url": "Enter a complete HTTPS Yandex Maps stop URL.",
       "blocked": "The source rejected access. Requests are suspended.",
       "cannot_connect": "Could not obtain a valid stop page.",
-      "already_configured": "This stop is already configured."
+      "already_configured": "This stop is already configured.",
+      "choose_city_or_url": "Choose a city or enter a stop URL.",
+      "wrong_city": "This stop belongs to a different city. Check the URL in Yandex Maps."
     },
     "abort": {
       "already_configured": "The integration is already configured."
@@ -39,7 +50,16 @@
         "user": {
           "title": "Add stop",
           "data": {
-            "url": "Yandex Maps stop URL"
+            "city": "City",
+            "url": "Yandex Maps stop URL (optional)"
+          },
+          "description": "Choose a city from the catalog or paste a full stop URL. A URL takes precedence."
+        },
+        "stop": {
+          "title": "Choose a stop",
+          "description": "{city} · Verified catalog stops",
+          "data": {
+            "stop": "Stop"
           }
         },
         "routes": {
@@ -67,7 +87,9 @@
         "invalid_url": "Enter a complete HTTPS Yandex Maps stop URL.",
         "blocked": "The source rejected access. Requests are suspended.",
         "cannot_connect": "Could not obtain a valid stop page.",
-        "already_configured": "This stop is already configured."
+        "already_configured": "This stop is already configured.",
+        "choose_city_or_url": "Choose a city or enter a stop URL.",
+        "wrong_city": "This stop belongs to a different city. Check the URL in Yandex Maps."
       },
       "abort": {
         "blocked": "The source rejected access. Requests are suspended.",
