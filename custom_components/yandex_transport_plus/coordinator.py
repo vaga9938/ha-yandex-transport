@@ -7,7 +7,7 @@ from homeassistant.core import callback
 from homeassistant.helpers.event import async_track_point_in_utc_time
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
-from .client import SourceError
+from .client import SourceBlocked, SourceError
 from .const import STALE_SECONDS
 
 _LOGGER = logging.getLogger(__name__)
@@ -24,10 +24,13 @@ class StopCoordinator(DataUpdateCoordinator):
         )
         self.client = client
         self.settings = subentry.data
+        self.all_routes = self.settings.get("all_routes", False)
+        self.route_labels = dict(self.settings["routes"])
         self.subentry = subentry
         self.interval = interval
         self.stale = False
         self.failures = 0
+        self.request_status = "pending"
         self._cancel_expiry = None
         entry.async_on_unload(self._clear_expiry)
 
@@ -49,6 +52,7 @@ class StopCoordinator(DataUpdateCoordinator):
             if data.fetched_at - data.observed_at >= timedelta(seconds=STALE_SECONDS):
                 raise SourceError("Source snapshot is outdated")
         except SourceError as err:
+            self.request_status = "blocked" if isinstance(err, SourceBlocked) else "error"
             self.failures += 1
             self.stale = True
             self.update_interval = timedelta(
@@ -62,6 +66,7 @@ class StopCoordinator(DataUpdateCoordinator):
             raise UpdateFailed(str(err)) from err
         self.stale = False
         self.failures = 0
+        self.request_status = "ok"
         self.update_interval = timedelta(seconds=self.interval)
         self._clear_expiry()
         self._cancel_expiry = async_track_point_in_utc_time(

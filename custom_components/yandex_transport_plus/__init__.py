@@ -25,7 +25,11 @@ async def async_setup_entry(hass, entry):
     client = get_client(hass)
     entry.runtime_data = {
         subentry.subentry_id: StopCoordinator(
-            hass, entry, client, subentry, entry.options.get("interval", DEFAULT_INTERVAL)
+            hass,
+            entry,
+            client,
+            subentry,
+            subentry.data.get("interval", entry.options.get("interval", DEFAULT_INTERVAL)),
         )
         for subentry in entry.get_subentries_of_type("stop")
     }
@@ -35,10 +39,12 @@ async def async_setup_entry(hass, entry):
         if coordinator is None:
             continue
         prefix = f"{coordinator.subentry.unique_id}:route:"
-        if (
-            entity.unique_id.startswith(prefix)
-            and entity.unique_id.removeprefix(prefix) not in coordinator.settings["routes"]
-        ):
+        if not entity.unique_id.startswith(prefix):
+            continue
+        route_id = entity.unique_id.removeprefix(prefix)
+        if coordinator.all_routes:
+            coordinator.route_labels.setdefault(route_id, entity.original_name or route_id)
+        elif route_id not in coordinator.route_labels:
             registry.async_remove(entity.entity_id)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     for coordinator in entry.runtime_data.values():

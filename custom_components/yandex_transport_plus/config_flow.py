@@ -7,18 +7,11 @@ from homeassistant.helpers import config_validation as cv
 
 from . import get_client
 from .client import SourceBlocked, SourceError
-from .const import DEFAULT_INTERVAL, DOMAIN, MIN_INTERVAL
+from .const import DEFAULT_INTERVAL, DOMAIN, MAX_INTERVAL, MIN_INTERVAL
 from .parser import InvalidStop
+from .routes import route_labels
 
-_TRANSPORT_NAMES = {
-    "ru": {
-        "bus": "автобус",
-        "minibus": "маршрутка",
-        "trolleybus": "троллейбус",
-        "tramway": "трамвай",
-    },
-    "en": {"bus": "bus", "minibus": "minibus", "trolleybus": "trolleybus", "tramway": "tram"},
-}
+_INTERVAL = vol.All(vol.Coerce(int), vol.Range(min=MIN_INTERVAL, max=MAX_INTERVAL))
 
 
 class _StopSteps:
@@ -37,32 +30,37 @@ class _StopSteps:
         return vol.Schema({vol.Required("url", default=(user_input or {}).get("url", "")): str})
 
     def _routes_schema(self, saved=None):
-        names = _TRANSPORT_NAMES.get(self.hass.config.language, _TRANSPORT_NAMES["en"])
-        choices = {
-            route.id: (
-                f"{route.number} · {names.get(route.transport_type, route.transport_type)}"
-                f" · {route.destination or ''}"
-            )
-            for route in self.snapshot.routes
-        }
-        if saved:
-            choices.update({key: value for key, value in saved.items() if key not in choices})
+        choices = route_labels(self.snapshot.routes, self.hass.config.language)
+        if saved is not None:
+            for key, label in saved["routes"].items():
+                choices.setdefault(key, label)
         self.choices = choices
+        selected = (
+            list(choices) if saved is None or saved.get("all_routes") else list(saved["routes"])
+        )
         return vol.Schema(
             {
-                vol.Optional("alias", default=""): str,
-                vol.Required("routes", default=list(choices)): cv.multi_select(choices),
+                vol.Optional("alias", default=saved["alias"] if saved else ""): str,
+                vol.Optional("interval"): _INTERVAL,
+                vol.Optional("all_routes", default=bool(saved and saved.get("all_routes"))): bool,
+                vol.Required("routes", default=selected): cv.multi_select(choices),
             }
         )
 
     def _settings(self, user_input):
-        return {
+        settings = {
             "url": self.snapshot.reference.url,
             "name": self.snapshot.name,
             "region": self.snapshot.region,
             "alias": user_input["alias"],
-            "routes": {key: self.choices[key] for key in user_input["routes"]},
+            "all_routes": user_input["all_routes"],
+            "routes": self.choices
+            if user_input["all_routes"]
+            else {key: self.choices[key] for key in user_input["routes"]},
         }
+        if "interval" in user_input:
+            settings["interval"] = user_input["interval"]
+        return settings
 
     def _placeholders(self):
         return {"name": self.snapshot.name, "region": self.snapshot.region}
@@ -159,14 +157,11 @@ class StopFlow(_StopSteps, config_entries.ConfigSubentryFlow):
             )
         if error := await self._discover({"url": subentry.data["url"]}):
             return self.async_abort(reason=error)
-        schema = self._routes_schema(subentry.data["routes"])
-        schema = self.add_suggested_values_to_schema(
-            schema,
-            {
-                "alias": subentry.data["alias"],
-                "routes": list(subentry.data["routes"]),
-            },
-        )
+        schema = self._routes_schema(subentry.data)
+        if "interval" in subentry.data:
+            schema = self.add_suggested_values_to_schema(
+                schema, {"interval": subentry.data["interval"]}
+            )
         return self.async_show_form(
             step_id="reconfigure", data_schema=schema, description_placeholders=self._placeholders()
         )
@@ -183,7 +178,7 @@ class GlobalOptions(config_entries.OptionsFlow):
                     vol.Required(
                         "interval",
                         default=self.config_entry.options.get("interval", DEFAULT_INTERVAL),
-                    ): vol.All(vol.Coerce(int), vol.Range(min=MIN_INTERVAL, max=3600)),
+                    ): _INTERVAL,
                 }
             ),
         )
