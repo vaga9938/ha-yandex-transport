@@ -9,17 +9,16 @@
         },
         "description": "Choose a city from the catalog or paste a full stop URL. A URL takes precedence."
       },
-      "stop": {
-        "title": "Choose a stop",
-        "description": "{city} · Choose a stop. Enable the switch below to see other stops on its routes.",
+      "district": {
+        "title": "Choose a district",
+        "description": "{city} · Select a district or view all stops. Stops without a verified district are listed under All districts.",
         "data": {
-          "stop": "Stop",
-          "browse_routes": "Show other stops on these routes"
+          "district": "District"
         }
       },
-      "related": {
-        "title": "Stops along the routes",
-        "description": "{name} · The list may include nearby towns. The city and routes will be checked after selection.",
+      "stop": {
+        "title": "Choose a stop",
+        "description": "{city} · Select a stop by name. Routes may also serve nearby towns. The city is verified after selection.",
         "data": {
           "stop": "Stop"
         }
@@ -41,8 +40,7 @@
       "cannot_connect": "Could not obtain a valid stop page.",
       "already_configured": "This stop is already configured.",
       "choose_city_or_url": "Choose a city or enter a stop URL.",
-      "wrong_city": "This stop belongs to a different city. Check the URL in Yandex Maps.",
-      "no_related": "No other stops are available on these routes. Choose another stop or turn off the switch."
+      "wrong_city": "This stop belongs to a different city. Check the URL in Yandex Maps."
     },
     "abort": {
       "already_configured": "The integration is already configured."
@@ -64,17 +62,16 @@
           },
           "description": "Choose a city from the catalog or paste a full stop URL. A URL takes precedence."
         },
-        "stop": {
-          "title": "Choose a stop",
-          "description": "{city} · Choose a stop. Enable the switch below to see other stops on its routes.",
+        "district": {
+          "title": "Choose a district",
+          "description": "{city} · Select a district or view all stops. Stops without a verified district are listed under All districts.",
           "data": {
-            "stop": "Stop",
-            "browse_routes": "Show other stops on these routes"
+            "district": "District"
           }
         },
-        "related": {
-          "title": "Stops along the routes",
-          "description": "{name} · The list may include nearby towns. The city and routes will be checked after selection.",
+        "stop": {
+          "title": "Choose a stop",
+          "description": "{city} · Select a stop by name. Routes may also serve nearby towns. The city is verified after selection.",
           "data": {
             "stop": "Stop"
           }
@@ -106,8 +103,7 @@
         "cannot_connect": "Could not obtain a valid stop page.",
         "already_configured": "This stop is already configured.",
         "choose_city_or_url": "Choose a city or enter a stop URL.",
-        "wrong_city": "This stop belongs to a different city. Check the URL in Yandex Maps.",
-        "no_related": "No other stops are available on these routes. Choose another stop or turn off the switch."
+        "wrong_city": "This stop belongs to a different city. Check the URL in Yandex Maps."
       },
       "abort": {
         "blocked": "The source rejected access. Requests are suspended.",

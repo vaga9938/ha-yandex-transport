@@ -4,6 +4,13 @@ CITIES = {
     "saint-petersburg": {
         "ru": "Санкт-Петербург",
         "en": "Saint Petersburg",
+        "districts": {
+            "admiralteysky": {
+                "ru": "Адмиралтейский",
+                "en": "Admiralteysky",
+                "stops": ("stop__10069330", "stop__10072862"),
+            },
+        },
         "stops": {
             "stop__10069330": (
                 "Конногвардейский бульвар",
@@ -60,7 +67,36 @@ CITIES = {
     "moscow": {
         "ru": "Москва",
         "en": "Moscow",
+        "districts": {
+            "severny": {
+                "ru": "Северный",
+                "en": "Severny",
+                "stops": ("stop__9887464",),
+            },
+            "severnoye_medvedkovo": {
+                "ru": "Северное Медведково",
+                "en": "Severnoye Medvedkovo",
+                "stops": ("stop__9641209", "stop__9641210"),
+            },
+            "tverskoy": {
+                "ru": "Тверской",
+                "en": "Tverskoy",
+                "stops": ("stop__9641010",),
+            },
+        },
         "stops": {
+            "stop__9641010": (
+                "Белорусский вокзал · 2A",
+                "https://yandex.ru/maps/213/moscow/stops/stop__9641010/",
+            ),
+            "stop__9641209": (
+                "Осташковская улица",
+                "https://yandex.ru/maps/213/moscow/stops/stop__9641209/",
+            ),
+            "stop__9641210": (
+                "Осташковская улица",
+                "https://yandex.ru/maps/213/moscow/stops/stop__9641210/",
+            ),
             "stop__9887464": (
                 "9-я Северная линия",
                 "https://yandex.ru/maps/213/moscow/stops/stop__9887464/",

@@ -102,7 +102,12 @@ async def test_two_cities_from_saved_pages(tmp_path, monkeypatch):
         result = await flow.async_configure(result["flow_id"], {})
         assert result["errors"]["base"] == "choose_city_or_url"
         result = await flow.async_configure(result["flow_id"], {"city": "moscow"})
+        assert result["step_id"] == "district"
+        result = await flow.async_configure(result["flow_id"], {"district": "severny"})
         assert result["step_id"] == "stop"
+        assert result["description_placeholders"]["city"] == "Moscow · Severny"
+        with pytest.raises(InvalidData):
+            await flow.async_configure(result["flow_id"], {"stop": "stop__9641010"})
         result = await flow.async_configure(result["flow_id"], {"stop": "stop__9887464"})
         assert result["description_placeholders"]["region"] == "Moscow"
         result = await flow.async_configure(result["flow_id"], {"alias": "Moscow"})
@@ -114,6 +119,7 @@ async def test_two_cities_from_saved_pages(tmp_path, monkeypatch):
         )
         assert result["step_id"] == "stop"
         assert result["data_schema"]({"stop": "stop__9688757"})["stop"] == "stop__9688757"
+        assert result["data_schema"]({"stop": "stop__9675938"})["stop"] == "stop__9675938"
         result = await subflows.async_configure(result["flow_id"], {"stop": "stop__9673085"})
         assert result["description_placeholders"]["region"] == "Serpukhov"
         result = await subflows.async_configure(result["flow_id"], {"alias": "Serpuhov"})
@@ -122,13 +128,14 @@ async def test_two_cities_from_saved_pages(tmp_path, monkeypatch):
         result = await subflows.async_init(
             (entry.entry_id, "stop"), context={"source": "user"}, data={"city": "moscow"}
         )
+        assert result["step_id"] == "district"
+        result = await subflows.async_configure(result["flow_id"], {"district": "all"})
+        assert len(next(iter(result["data_schema"].schema.values())).config["options"]) == 58
+        assert result["data_schema"]({"stop": "stop__9641010"})["stop"] == "stop__9641010"
+        assert result["data_schema"]({"stop": "stop__9640432"})["stop"] == "stop__9640432"
         result = await subflows.async_configure(result["flow_id"], {"stop": "stop__9887464"})
         assert result["errors"]["base"] == "already_configured"
         assert result["step_id"] == "stop"
-        result = await subflows.async_configure(
-            result["flow_id"], {"stop": "stop__9887464", "browse_routes": True}
-        )
-        assert result["errors"]["base"] == "no_related"
         entities = er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id)
         assert len(entities) == 5 + 71 + 2
         assert len(dr.async_entries_for_config_entry(dr.async_get(hass), entry.entry_id)) == 2
@@ -157,9 +164,10 @@ async def test_route_stop_discovery_without_bulk_requests(tmp_path, monkeypatch)
     async def fetch(url):
         requested.append(url)
         snapshot = await original(url)
-        if snapshot.reference.stop_id == "stop__9673085":
+        if snapshot.reference.stop_id == "stop__9669154":
             return replace(
                 snapshot,
+                region="kazan",
                 related_stops=(RelatedStop("123", "Central"), RelatedStop("234", "Central")),
             )
         return replace(snapshot, region="obolensk", name="Central")
@@ -167,14 +175,8 @@ async def test_route_stop_discovery_without_bulk_requests(tmp_path, monkeypatch)
     monkeypatch.setattr(client, "fetch", fetch)
     try:
         flow = hass.config_entries.flow
-        result = await flow.async_init(
-            DOMAIN, context={"source": "user"}, data={"city": "serpuhov"}
-        )
-        assert requested == []
-        result = await flow.async_configure(
-            result["flow_id"], {"stop": "stop__9673085", "browse_routes": True}
-        )
-        assert result["step_id"] == "related"
+        result = await flow.async_init(DOMAIN, context={"source": "user"}, data={"city": "kazan"})
+        assert result["step_id"] == "stop"
         assert len(requested) == 1
         result = await flow.async_configure(result["flow_id"], {"stop": "234"})
         assert result["step_id"] == "routes"
@@ -301,12 +303,7 @@ async def test_two_stops_add_edit_remove_reload(tmp_path, monkeypatch):
         assert result["data_schema"]({"stop": "stop__234567"})["stop"] == "stop__234567"
         result = await subflows.async_configure(result["flow_id"], {"stop": "stop__234567"})
         assert result["errors"]["base"] == "already_configured"
-        hass.data[DOMAIN].fail_urls.add(URL_B)
-        result = await subflows.async_configure(
-            result["flow_id"], {"stop": "stop__234567", "browse_routes": True}
-        )
-        assert result["errors"]["base"] == "no_related"
-        hass.data[DOMAIN].fail_urls.remove(URL_B)
+        assert result["data_schema"]({"stop": "stop__9675938"})["stop"] == "stop__9675938"
         subflows.async_abort(result["flow_id"])
         registry = er.async_get(hass)
         initial = {
