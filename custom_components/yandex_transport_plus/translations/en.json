@@ -5,10 +5,10 @@
         "title": "Add the first stop",
         "data": {
           "city_prefix": "Search by name prefix",
-          "city": "City by population",
-          "url": "Yandex Maps stop URL (optional)"
+          "city": "City by population (experimental)",
+          "url": "Yandex Maps URL with stop ID"
         },
-        "description": "Enter the start of a city, town or village name or select a city. A stop URL takes precedence."
+        "description": "City search is experimental and may show an incomplete stop list. For precise selection, paste the full Yandex Maps URL containing the stop ID. The URL takes precedence."
       },
       "city": {
         "title": "Select a locality",
@@ -77,10 +77,10 @@
           "title": "Add stop",
           "data": {
             "city_prefix": "Search by name prefix",
-            "city": "City by population",
-            "url": "Yandex Maps stop URL (optional)"
+            "city": "City by population (experimental)",
+            "url": "Yandex Maps URL with stop ID"
           },
-          "description": "Enter the start of a city, town or village name or select a city. A stop URL takes precedence."
+          "description": "City search is experimental and may show an incomplete stop list. For precise selection, paste the full Yandex Maps URL containing the stop ID. The URL takes precedence."
         },
         "city": {
           "title": "Select a locality",
