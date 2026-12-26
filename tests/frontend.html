@@ -24,7 +24,7 @@
   const later = new Date(Date.now() + 15 * 60000).toISOString();
   const entity = 'sensor.test_stop';
   const state = { state: upcoming, attributes: { stop_name: 'Тестовая остановка', region: 'test-city',
-    friendly_name: 'Тестовая остановка', last_success: now.toISOString(), stale: false,
+    friendly_name: 'Домой', transport_summary: 'test-id', last_success: now.toISOString(), stale: false,
     routes: [{ id: 'bus:1:1', route: '12', type: 'bus', direction: 'Длинное название конечной остановки',
       arrivals: [{ at: upcoming, kind: 'predicted' }, { at: later, kind: 'scheduled' }] }] } };
   const hass = { language: 'ru', config: { time_zone: 'UTC' }, states: { [entity]: state } };
@@ -33,13 +33,35 @@
   const editor = document.querySelector('yandex-transport-plus-editor');
   for (const card of [compact, detail, editor]) { card.setConfig({entity}); card.hass = hass; }
   const checks = [compact.textContent.includes('Прогноз'), !compact.textContent.includes('Расписание'),
+    compact.querySelector('h2').textContent === 'Домой', compact.textContent.includes('назад'),
     detail.textContent.includes('Расписание'), editor.querySelector('select').value === entity,
     compact.querySelector('ha-card').scrollWidth <= compact.querySelector('ha-card').clientWidth,
     window.customCards.filter(c => c.type.startsWith('yandex-transport-plus')).length === 2];
   compact.hass = {...hass, states: {[entity]: {...state, attributes: {...state.attributes, stale: true}}}};
-  checks.push(compact.textContent.includes('Данные устарели'));
-  compact.hass = {...hass, language: 'en', states: {[entity]: {...state, state: 'unavailable'}}};
-  checks.push(compact.textContent.includes('Unavailable'));
+  checks.push(compact.textContent.includes('Данные устарели'), !compact.querySelector('.row'));
+  const offline = {...hass, language: 'en', states: {
+    [entity]: {state: 'unavailable', attributes: {transport_summary: 'test-id'}},
+    'sensor.stamp': {state: new Date(Date.now() - 125000).toISOString(),
+      attributes: {transport_last_update: 'test-id'}}}};
+  compact.hass = offline;
+  checks.push(compact.textContent.includes('Unavailable'), compact.textContent.includes('2 minutes ago'),
+    !compact.querySelector('.row'));
+  const other = {...hass, states: {'sensor.other': {attributes: {routes: []}}, [entity]: state}};
+  const select = editor.querySelector('select');
+  editor.hass = other;
+  checks.push(select.isConnected, select.options.length === 2,
+    compact.constructor.getStubConfig(other).entity === entity);
+  const realNow = Date.now;
+  Date.now = () => now.getTime() + 6 * 60000;
   compact.hass = hass;
+  checks.push(!compact.textContent.includes('Прогноз'), compact.textContent.includes('Расписание'));
+  compact.hass = {...hass, states: {[entity]: {...state, attributes: {...state.attributes,
+    expires_at: now.toISOString()}}}};
+  checks.push(!compact.querySelector('.row'));
+  Date.now = realNow;
+  compact.hass = hass;
+  const previous = compact.querySelector('ha-card');
+  compact.hass = other;
+  checks.push(previous.isConnected);
   document.body.dataset.testResult = checks.every(Boolean) ? 'pass' : `fail:${checks}`;
 </script>

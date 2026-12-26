@@ -15,6 +15,16 @@ const element = (tag, text, className) => {
   return node;
 };
 
+const isSummary = ({ attributes: a }) => Boolean(a.transport_summary ||
+  (a.stop_id && a.stop_name && Array.isArray(a.routes)));
+
+const age = (value, lang) => {
+  const seconds = Math.max(0, Math.floor((Date.now() - Date.parse(value)) / 1000));
+  const [unit, scale] = seconds < 60 ? ['second', 1] : seconds < 3600 ? ['minute', 60]
+    : seconds < 86400 ? ['hour', 3600] : ['day', 86400];
+  return new Intl.RelativeTimeFormat(lang).format(-Math.floor(seconds / scale), unit);
+};
+
 class TransportCard extends HTMLElement {
   setConfig(config) {
     if (!config.entity) throw new Error('Entity is required');
@@ -23,29 +33,48 @@ class TransportCard extends HTMLElement {
   }
 
   set hass(hass) {
+    const old = this._hass;
     this._hass = hass;
+    const id = this.config?.entity;
+    if (old && old.language === hass.language && old.config.time_zone === hass.config.time_zone &&
+        old.states[id] === hass.states[id] && (!this._stampId ||
+          old.states[this._stampId] === hass.states[this._stampId]) &&
+        (this._stampId || hass.states[id]?.state !== 'unavailable')) return;
     this.render();
   }
+
+  connectedCallback() { this.render(); }
+  disconnectedCallback() { clearTimeout(this._tick); }
 
   get detailed() { return false; }
   getCardSize() { return 3; }
 
   static getConfigElement() { return document.createElement('yandex-transport-plus-editor'); }
   static getStubConfig(hass) {
-    const entity = Object.keys(hass.states).find(key => Array.isArray(hass.states[key].attributes.routes));
+    const entity = Object.keys(hass.states).find(key => isSummary(hass.states[key]));
     return { entity: entity || '' };
   }
 
   render() {
+    clearTimeout(this._tick);
     if (!this.config || !this._hass) return;
     const lang = this._hass.language.startsWith('ru') ? 'ru' : 'en';
     const t = strings[lang];
     const state = this._hass.states[this.config.entity];
     const attrs = state?.attributes || {};
+    const states = this._hass.states;
+    const expired = Date.parse(attrs.expires_at) <= Date.now();
+    const offline = !state || state.state === 'unavailable' || attrs.stale || expired;
+    this._stampId = offline && attrs.transport_summary
+      ? Object.keys(states).find(id => states[id].attributes.transport_last_update === attrs.transport_summary)
+      : undefined;
+    const stamp = attrs.source_time || states[this._stampId]?.state || attrs.last_success;
+    let next = Infinity;
     const card = element('ha-card');
     const scope = ':is(yandex-transport-plus-card, yandex-transport-plus-detailed-card)';
     card.append(element('style', `
-      ${scope} .content { padding: 16px; }
+      ${scope} .content { padding: 16px; overflow-wrap: anywhere; }
+      ${scope} .row > div { min-width: 0; }
       ${scope} h2 { font-size: 1.15rem; margin: 0 0 4px; }
       ${scope} .meta { color: var(--secondary-text-color); font-size: .85rem; }
       ${scope} .row { display: grid; grid-template-columns: minmax(44px, auto) minmax(0, 1fr) minmax(0, 100px);
@@ -57,18 +86,24 @@ class TransportCard extends HTMLElement {
     `));
     const content = element('div', null, 'content');
     card.append(content);
-    content.append(element('h2', this.config.title || attrs.stop_name || state?.attributes.friendly_name || t.entity));
+    content.append(element('h2', this.config.title || attrs.friendly_name || attrs.stop_name || t.entity));
     if (attrs.region) content.append(element('div', attrs.region, 'meta'));
     const format = value => new Intl.DateTimeFormat(lang, { hour: '2-digit', minute: '2-digit',
       timeZone: this._hass.config.time_zone }).format(new Date(value));
-    if (!state || state.state === 'unavailable') {
-      content.append(element('p', t.unavailable));
+    if (Number.isFinite(Date.parse(stamp))) {
+      content.append(element('p', `${t.updated} ${age(stamp, lang)} · ${format(stamp)}`, 'meta'));
+      const elapsed = Math.max(0, Date.now() - Date.parse(stamp));
+      const step = elapsed < 60000 ? 10000 : 60000;
+      next = Date.now() + step - (elapsed % step);
+    }
+    if (offline) {
+      content.append(element('p', attrs.stale || expired ? t.stale : t.unavailable, 'warning'));
     } else {
-      if (attrs.stale) content.append(element('p', t.stale, 'warning'));
-      if (attrs.last_success) content.append(element('p', `${t.updated} ${format(attrs.last_success)}`, 'meta'));
+      if (attrs.expires_at) next = Math.min(next, Date.parse(attrs.expires_at));
       let found = false;
       for (const route of attrs.routes || []) {
-        const upcoming = (route.arrivals || []).filter(a => Date.parse(a.at) >= Date.now());
+        const upcoming = (route.arrivals || []).filter(a => Date.parse(a.at) > Date.now());
+        if (upcoming.length) next = Math.min(next, Date.parse(upcoming[0].at));
         found = true;
         const row = element('div', null, 'row');
         row.append(element('span', route.route, 'number'));
@@ -86,6 +121,9 @@ class TransportCard extends HTMLElement {
       if (!found) content.append(element('p', t.empty));
     }
     this.replaceChildren(card);
+    if (this.isConnected && Number.isFinite(next)) {
+      this._tick = setTimeout(() => this.render(), Math.max(20, next - Date.now() + 5));
+    }
   }
 }
 
@@ -99,12 +137,19 @@ class TransportEditor extends HTMLElement {
   render() {
     if (!this.config || !this._hass) return;
     const t = strings[this._hass.language.startsWith('ru') ? 'ru' : 'en'];
+    const options = Object.entries(this._hass.states)
+      .filter(([, state]) => isSummary(state))
+      .map(([id, state]) => [id, state.attributes.friendly_name || id]);
+    const key = JSON.stringify([t.entity, options]);
+    if (this._options === key) {
+      this.querySelector('select').value = this.config.entity || '';
+      return;
+    }
+    this._options = key;
     const select = element('select');
     select.setAttribute('aria-label', t.entity);
     select.append(new Option(t.entity, ''));
-    for (const [id, state] of Object.entries(this._hass.states)) {
-      if (Array.isArray(state.attributes.routes)) select.append(new Option(state.attributes.friendly_name || id, id));
-    }
+    for (const [id, name] of options) select.append(new Option(name, id));
     select.value = this.config.entity || '';
     select.addEventListener('change', () => {
       this.dispatchEvent(new CustomEvent('config-changed', {
