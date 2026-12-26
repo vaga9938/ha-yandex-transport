@@ -7,7 +7,7 @@ from datetime import UTC, datetime, timedelta, timezone
 from html.parser import HTMLParser
 from urllib.parse import urlsplit, urlunsplit
 
-PARSER_VERSION = 4
+PARSER_VERSION = 5
 
 
 class InvalidStop(ValueError):
@@ -102,6 +102,10 @@ class _Scripts(HTMLParser):
             self.current = None
 
 
+def _invalid_constant(_value):
+    raise InvalidPage("Non-finite JSON number")
+
+
 def _read_stop(html: str) -> dict:
     parser = _Scripts()
     parser.feed(html)
@@ -109,8 +113,9 @@ def _read_stop(html: str) -> dict:
         if '"masstransitStop"' not in script:
             continue
         try:
-            stop = json.loads(script)["config"]["masstransitStop"]
-        except (ValueError, KeyError, TypeError):
+            payload = json.loads(script, parse_constant=_invalid_constant)
+            stop = payload["config"]["masstransitStop"]
+        except (ValueError, KeyError, TypeError, RecursionError):
             continue
         if isinstance(stop, dict):
             return stop
@@ -118,21 +123,41 @@ def _read_stop(html: str) -> dict:
 
 
 def _arrival(event: dict) -> Arrival | None:
-    has_timing = False
+    if not isinstance(event, dict) or not event:
+        raise InvalidPage("Invalid schedule event")
     for key, kind in (("Estimated", "predicted"), ("Scheduled", "scheduled")):
-        value = event.get(key)
-        if not value:
+        if key not in event:
             continue
-        has_timing = True
+        value = event[key]
         try:
-            offset = timezone(timedelta(seconds=int(value["tzOffset"])))
-            at = datetime.fromtimestamp(int(value["value"]), tz=offset)
-        except (ValueError, TypeError, KeyError, OverflowError, OSError):
-            continue
+            offset = timezone(timedelta(seconds=_integer(value["tzOffset"])))
+            at = datetime.fromtimestamp(_integer(value["value"]), tz=offset)
+        except (ValueError, TypeError, KeyError, OverflowError, OSError) as err:
+            raise InvalidPage("Invalid arrival time") from err
         return Arrival(at, kind)
-    if has_timing:
-        raise InvalidPage("Invalid arrival time")
-    return None
+    if "Frequencies" in event:
+        # A frequency by itself is not a forecast.
+        return None
+    raise InvalidPage("Unrecognized schedule event")
+
+
+def _integer(value) -> int:
+    if type(value) is int or (isinstance(value, str) and re.fullmatch(r"-?[0-9]+", value)):
+        return int(value)
+    raise InvalidPage("Expected integer")
+
+
+def _required_list(parent, key):
+    value = parent[key]
+    if not isinstance(value, list):
+        raise InvalidPage(f"Invalid {key} container")
+    return value
+
+
+def _route_field(value):
+    if not isinstance(value, (str, int)) or isinstance(value, bool) or not str(value).strip():
+        raise InvalidPage("Incomplete route direction identity")
+    return str(value).strip()
 
 
 def _add_related_stop(related, item, current_id):
@@ -161,13 +186,13 @@ def parse_stop(html: str, reference: StopReference, fetched_at: datetime) -> Sna
         region = stop["region"]["seoname"]
         names = stop["region"].get("names")
         city_name = names.get("nominative") if isinstance(names, dict) else None
-        observed_at = datetime.fromtimestamp(int(stop["currentTime"]) / 1000, tz=UTC)
+        observed_at = datetime.fromtimestamp(_integer(stop["currentTime"]) / 1000, tz=UTC)
         transports = stop["transports"]
         if (
             not isinstance(name, str)
-            or not name
+            or not name.strip()
             or not isinstance(region, str)
-            or not region
+            or not region.strip()
             or not isinstance(transports, list)
         ):
             raise InvalidPage("Invalid stop metadata")
@@ -178,33 +203,41 @@ def parse_stop(html: str, reference: StopReference, fetched_at: datetime) -> Sna
             composite_name.get("additionalName") if isinstance(composite_name, dict) else None
         )
         for transport in transports:
-            for thread in transport["threads"]:
-                if not all(
-                    (transport["lineId"], thread["threadId"], transport["type"], transport["name"])
-                ):
-                    raise InvalidPage("Incomplete route direction identity")
+            line_id = _route_field(transport["lineId"])
+            number = _route_field(transport["name"])
+            kind = _route_field(transport["type"])
+            for thread in _required_list(transport, "threads"):
+                events = _required_list(thread["BriefSchedule"], "Events")
                 arrivals = tuple(
                     sorted(
                         {
                             arrival
-                            for event in thread["BriefSchedule"]["Events"]
+                            for event in events
                             if (arrival := _arrival(event)) is not None
                         },
                         key=lambda arrival: arrival.at,
                     )
                 )
-                essential = thread.get("EssentialStops", [])
-                for item in essential:
-                    _add_related_stop(related, item, reference.stop_id)
-                destination = next(
-                    (item["name"] for item in essential if item.get("info", {}).get("lastStop")),
-                    None,
-                )
+                essential = thread.get("EssentialStops")
+                destination = None
+                if isinstance(essential, list):
+                    for item in essential:
+                        if not isinstance(item, dict):
+                            continue
+                        _add_related_stop(related, item, reference.stop_id)
+                        info, label = item.get("info"), item.get("name")
+                        if (
+                            isinstance(info, dict)
+                            and info.get("lastStop")
+                            and isinstance(label, str)
+                            and label.strip()
+                        ):
+                            destination = label.strip()
                 route = Route(
-                    str(transport["lineId"]),
-                    str(thread["threadId"]),
-                    str(transport["name"]),
-                    str(transport["type"]),
+                    line_id,
+                    _route_field(thread["threadId"]),
+                    number,
+                    kind,
                     destination,
                     arrivals,
                 )

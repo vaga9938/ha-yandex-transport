@@ -1,5 +1,6 @@
 """Run against a real, isolated HA Core and a deterministic transport provider."""
 
+import asyncio
 import shutil
 import socket
 from dataclasses import replace
@@ -17,7 +18,8 @@ from homeassistant.data_entry_flow import InvalidData
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 
-from custom_components.yandex_transport_plus.client import SourceError
+from custom_components.yandex_transport_plus import directory
+from custom_components.yandex_transport_plus.client import SourceError, StopClient
 from custom_components.yandex_transport_plus.const import DOMAIN
 from custom_components.yandex_transport_plus.diagnostics import async_get_config_entry_diagnostics
 from custom_components.yandex_transport_plus.parser import (
@@ -39,8 +41,10 @@ class FixtureClient:
     def __init__(self):
         self.fail_urls = set()
         self.add_route = False
+        self.calls = []
 
     async def fetch(self, url):
+        self.calls.append(url)
         if url in self.fail_urls:
             raise SourceError("Fixture network failure")
         reference = parse_reference(url)
@@ -57,6 +61,8 @@ class FixtureClient:
 
 
 async def setup_hass(path, monkeypatch):
+    # This suite must stay offline even when the bundled directory ages.
+    monkeypatch.setattr(directory, "index_date", lambda: datetime.now(UTC))
     component = Path(__file__).parents[1] / "custom_components" / DOMAIN
     target = path / "custom_components" / DOMAIN
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -210,7 +216,7 @@ async def test_two_cities_from_saved_pages(tmp_path, monkeypatch):
         assert result["errors"]["base"] == "already_configured"
         assert result["step_id"] == "stop"
         entities = er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id)
-        assert len(entities) == 5 + 71 + 2
+        assert len(entities) == 5 + 71 + 4
         assert len(dr.async_entries_for_config_entry(dr.async_get(hass), entry.entry_id)) == 2
         summaries = [
             hass.states.get(entity.entity_id)
@@ -304,12 +310,12 @@ async def test_all_routes_and_per_stop_interval(tmp_path, monkeypatch):
         await first.async_refresh()
         await hass.async_block_till_done()
         entities = er.async_entries_for_config_entry(registry, entry.entry_id)
-        assert len(entities) == 6
+        assert len(entities) == 8
         new_sensor = next(entity.entity_id for entity in entities if entity.unique_id == new_id)
         assert hass.states.get(new_sensor).attributes["route_present"]
         assert len(second.route_labels) == 1
         diagnostics = await async_get_config_entry_diagnostics(hass, entry)
-        assert diagnostics["parser_version"] == 4
+        assert diagnostics["parser_version"] == 5
         assert [stop["request_status"] for stop in diagnostics["stops"]] == ["ok", "ok"]
         assert [stop["interval_seconds"] for stop in diagnostics["stops"]] == [180, 240]
         assert [stop["selected_routes"] for stop in diagnostics["stops"]] == [3, 1]
@@ -339,7 +345,7 @@ async def test_all_routes_and_per_stop_interval(tmp_path, monkeypatch):
         await hass.async_block_till_done()
         assert entry.runtime_data[first.subentry.subentry_id].interval == 240
         assert registry.async_get(new_sensor) is None
-        assert len(er.async_entries_for_config_entry(registry, entry.entry_id)) == 4
+        assert len(er.async_entries_for_config_entry(registry, entry.entry_id)) == 6
     finally:
         await hass.async_stop(force=True)
 
@@ -383,7 +389,7 @@ async def test_two_stops_add_edit_remove_reload(tmp_path, monkeypatch):
             entity.unique_id: entity.entity_id
             for entity in er.async_entries_for_config_entry(registry, entry.entry_id)
         }
-        assert len(initial) == 4
+        assert len(initial) == 6
         assert len(dr.async_entries_for_config_entry(dr.async_get(hass), entry.entry_id)) == 2
         diagnostics = await async_get_config_entry_diagnostics(hass, entry)
         assert diagnostics["stop_count"] == 2
@@ -415,7 +421,14 @@ async def test_two_stops_add_edit_remove_reload(tmp_path, monkeypatch):
         diagnostics = await async_get_config_entry_diagnostics(hass, entry)
         assert diagnostics["stops"][0]["request_status"] == "error"
         assert diagnostics["stops"][0]["consecutive_failures"] == 1
-        assert hass.states.get(initial["stop__123456:summary"]).attributes["stale"]
+        unavailable = hass.states.get(initial["stop__123456:summary"])
+        assert unavailable.state == "unavailable"
+        assert "routes" not in unavailable.attributes
+        assert unavailable.attributes["transport_summary"] == "stop__123456"
+        stamp = hass.states.get(initial["stop__123456:last_update"])
+        assert stamp.attributes["stale"]
+        assert stamp.state not in ("unknown", "unavailable")
+        assert not diagnostics["stops"][0]["available"]
         assert not hass.states.get(initial["stop__234567:summary"]).attributes["stale"]
         first.data = replace(first.data, fetched_at=datetime.now(UTC) - timedelta(minutes=11))
         await first.async_refresh()
@@ -473,10 +486,240 @@ async def test_two_stops_add_edit_remove_reload(tmp_path, monkeypatch):
         hass.config_entries.async_remove_subentry(entry, second.subentry_id)
         await hass.async_block_till_done()
         assert len(entry.subentries) == 1
-        assert len(er.async_entries_for_config_entry(registry, entry.entry_id)) == 2
+        assert len(er.async_entries_for_config_entry(registry, entry.entry_id)) == 3
         assert len(dr.async_entries_for_config_entry(dr.async_get(hass), entry.entry_id)) == 1
         assert await hass.config_entries.async_unload(entry.entry_id)
         await hass.config_entries.async_remove(entry.entry_id)
         assert card_path not in hass.data[DATA_EXTRA_MODULE_URL].urls
+    finally:
+        await hass.async_stop(force=True)
+
+
+@pytest.mark.asyncio
+async def test_stop_changes_leave_other_coordinator_untouched(tmp_path, monkeypatch):
+    hass = await setup_hass(tmp_path, monkeypatch)
+    try:
+        client = hass.data[DOMAIN]
+        flow = hass.config_entries.flow
+        step = await flow.async_init(DOMAIN, context={"source": "user"}, data={"url": URL_A})
+        entry = (await flow.async_configure(step["flow_id"], {}))["result"]
+        await hass.async_block_till_done()
+        first = next(iter(entry.runtime_data.values()))
+        snapshot = first.data
+        assert client.calls == [URL_A]
+        client.fail_urls.add(URL_A)
+        sub = hass.config_entries.subentries
+        key = (entry.entry_id, "stop")
+        step = await sub.async_init(key, context={"source": "user"}, data={"url": URL_B})
+        await sub.async_configure(step["flow_id"], {})
+        await hass.async_block_till_done()
+        second = list(entry.runtime_data.values())[1]
+        assert client.calls == [URL_A, URL_B]
+        assert entry.runtime_data[first.subentry.subentry_id] is first
+        assert first.available and first.data is snapshot
+        context = {"source": "reconfigure", "subentry_id": second.subentry.subentry_id}
+        step = await sub.async_init(key, context=context)
+        await sub.async_configure(step["flow_id"], {"alias": "New title"})
+        await hass.async_block_till_done()
+        device = dr.async_get(hass).async_get_device_by_identifier(
+            (DOMAIN, second.subentry.unique_id), entry.entry_id
+        )
+        assert device.name == "New title"
+        hass.config_entries.async_remove_subentry(entry, second.subentry.subentry_id)
+        await hass.async_block_till_done()
+        assert second._cancel_tick is None
+        assert list(entry.runtime_data.values()) == [first]
+        assert first.available and first.data is snapshot
+        assert client.calls.count(URL_A) == 1
+    finally:
+        await hass.async_stop(force=True)
+
+
+@pytest.mark.asyncio
+async def test_arrivals_advance_and_expire_without_polling(tmp_path, monkeypatch):
+    hass = await setup_hass(tmp_path, monkeypatch)
+    try:
+        flow = hass.config_entries.flow
+        step = await flow.async_init(DOMAIN, context={"source": "user"}, data={"url": URL_A})
+        entry = (await flow.async_configure(step["flow_id"], {"routes": ["bus:1:a"]}))["result"]
+        await hass.async_block_till_done()
+        coord = next(iter(entry.runtime_data.values()))
+        ids = {
+            e.unique_id.split(":", 1)[1]: e.entity_id
+            for e in er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id)
+        }
+        now = datetime.now(UTC)
+        soon = now + timedelta(seconds=1)
+        later = now + timedelta(minutes=3)
+        route = replace(
+            coord.data.routes[0],
+            arrivals=(Arrival(soon, "predicted"), Arrival(later, "scheduled")),
+        )
+        coord.use_snapshot(replace(coord.data, routes=(route,)))
+        for key in ("summary", "route:bus:1:a"):
+            assert datetime.fromisoformat(hass.states.get(ids[key]).state) < later.replace(
+                microsecond=0
+            )
+        await asyncio.sleep(1.3)
+        for key in ("summary", "route:bus:1:a"):
+            assert datetime.fromisoformat(hass.states.get(ids[key]).state) == later.replace(
+                microsecond=0
+            )
+        assert len(hass.states.get(ids["summary"]).attributes["routes"][0]["arrivals"]) == 1
+        assert len(hass.states.get(ids["route:bus:1:a"]).attributes["arrivals"]) == 1
+        coord.use_snapshot(replace(coord.data, routes=(replace(route, arrivals=()),)))
+        assert hass.states.get(ids["summary"]).state == "unknown"
+        now = datetime.now(UTC)
+        coord.use_snapshot(
+            replace(
+                coord.data,
+                observed_at=now - timedelta(seconds=599),
+                fetched_at=now,
+                routes=(route,),
+            )
+        )
+        stamp = hass.states.get(ids["last_update"]).state
+        assert coord.available
+        await asyncio.sleep(1.3)
+        assert hass.states.get(ids["summary"]).state == "unavailable"
+        assert hass.states.get(ids["route:bus:1:a"]).state == "unavailable"
+        assert hass.states.get(ids["last_update"]).state == stamp
+        assert not (await async_get_config_entry_diagnostics(hass, entry))["stops"][0]["available"]
+        assert hass.data[DOMAIN].calls == [URL_A]
+        await coord.async_refresh()
+        assert coord.available
+        assert hass.states.get(ids["last_update"]).state != stamp
+    finally:
+        await hass.async_stop(force=True)
+
+
+@pytest.mark.asyncio
+async def test_flow_rejects_stale_data(tmp_path, monkeypatch):
+    hass = await setup_hass(tmp_path, monkeypatch)
+    try:
+        client = hass.data[DOMAIN]
+        original = client.fetch
+
+        async def stale(url):
+            data = await original(url)
+            return replace(data, observed_at=data.fetched_at - timedelta(hours=2))
+
+        monkeypatch.setattr(client, "fetch", stale)
+        step = await hass.config_entries.flow.async_init(
+            DOMAIN, context={"source": "user"}, data={"url": URL_A}
+        )
+        assert step["errors"]["base"] == "cannot_connect"
+        assert not hass.config_entries.async_entries(DOMAIN)
+    finally:
+        await hass.async_stop(force=True)
+
+
+@pytest.mark.asyncio
+async def test_directory_cooldown_and_unload(tmp_path, monkeypatch):
+    hass = await setup_hass(tmp_path, monkeypatch)
+    callbacks = []
+    calls = []
+    entered = asyncio.Event()
+    cancelled = asyncio.Event()
+
+    def track(_hass, action, _interval):
+        callbacks.append(action)
+        return lambda: callbacks.remove(action)
+
+    class DirectorySession:
+        def get(self, url, *, allow_redirects):
+            assert not allow_redirects
+            calls.append(url)
+            if len(calls) == 1:
+                raise TimeoutError
+            return self
+
+        async def __aenter__(self):
+            entered.set()
+            try:
+                await asyncio.Event().wait()
+            finally:
+                cancelled.set()
+
+        async def __aexit__(self, *args):
+            pass
+
+    try:
+        monkeypatch.setattr(directory, "async_track_time_interval", track)
+        monkeypatch.setattr(directory, "async_get_clientsession", lambda _: DirectorySession())
+        store = directory.Store(hass, 1, directory.KEY)
+        await store.async_save({"index": "invalid base64"})
+        flow = hass.config_entries.flow
+        step = await flow.async_init(DOMAIN, context={"source": "user"}, data={"url": URL_A})
+        entry = (await flow.async_configure(step["flow_id"], {}))["result"]
+        await hass.async_block_till_done(wait_background_tasks=True)
+        assert calls == [directory.SOURCE]
+        assert await hass.config_entries.async_reload(entry.entry_id)
+        await hass.async_block_till_done(wait_background_tasks=True)
+        assert len(calls) == 1
+        assert len(callbacks) == 1
+        hass.data.pop(directory.RETRY_AT)
+        callbacks[0]()
+        await asyncio.wait_for(entered.wait(), 5)
+        callbacks[0]()
+        assert await hass.config_entries.async_unload(entry.entry_id)
+        assert cancelled.is_set()
+        assert not callbacks
+        assert len(calls) == 2
+    finally:
+        await hass.async_stop(force=True)
+
+
+@pytest.mark.asyncio
+async def test_bad_gateway_and_broken_json_keep_only_confirmed_time(tmp_path, monkeypatch, caplog):
+    class Response:
+        content_type = "text/html"
+        status = 502
+
+        def get(self, url, *, allow_redirects):
+            assert url == URL_A and not allow_redirects
+            self.content = self
+            return self
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            pass
+
+        async def iter_chunked(self, size):
+            yield b'<script>{"config":{"masstransitStop":private-payload}}</script>'
+
+    hass = await setup_hass(tmp_path, monkeypatch)
+    try:
+        flow = hass.config_entries.flow
+        step = await flow.async_init(DOMAIN, context={"source": "user"}, data={"url": URL_A})
+        entry = (await flow.async_configure(step["flow_id"], {}))["result"]
+        await hass.async_block_till_done()
+        coord = next(iter(entry.runtime_data.values()))
+        snapshot = coord.data
+        ids = {
+            e.unique_id.split(":", 1)[1]: e.entity_id
+            for e in er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id)
+        }
+        timestamp = hass.states.get(ids["last_update"]).state
+        response = Response()
+        coord.client = StopClient(response, 0)
+        for status in (502, 200):
+            response.status = status
+            caplog.clear()
+            await coord.async_refresh()
+            assert coord.data is snapshot and not coord.available
+            assert hass.states.get(ids["last_update"]).state == timestamp
+            for key in ("summary", "route:bus:1:a"):
+                state = hass.states.get(ids[key])
+                assert state.state == "unavailable"
+                assert "routes" not in state.attributes and "arrivals" not in state.attributes
+            assert "Could not retrieve stop data" in caplog.text
+            assert "private-payload" not in caplog.text
+            assert URL_A not in caplog.text
+        coord.client = hass.data[DOMAIN]
+        await coord.async_refresh()
+        assert coord.available and coord.failures == 0
     finally:
         await hass.async_stop(force=True)

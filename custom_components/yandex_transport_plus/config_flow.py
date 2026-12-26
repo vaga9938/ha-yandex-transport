@@ -1,5 +1,6 @@
 """Native config entry and stop subentry flows."""
 
+import asyncio
 from collections import Counter
 
 import voluptuous as vol
@@ -11,8 +12,8 @@ from homeassistant.helpers.selector import SelectSelector, SelectSelectorConfig,
 from . import get_client
 from .catalog import CITIES
 from .city_search import city_options, find_cities, normalize_city
-from .client import SourceBlocked, SourceError
-from .const import DEFAULT_INTERVAL, DOMAIN, MAX_INTERVAL, MIN_INTERVAL
+from .client import SourceBlocked, SourceBusy, SourceError, fetch_snapshot
+from .const import DEFAULT_INTERVAL, DOMAIN, MAX_INTERVAL, MIN_INTERVAL, PENDING_SNAPSHOTS
 from .directory import KEY as DIRECTORY_KEY
 from .parser import InvalidStop
 from .route_stops import ROUTE_STOPS, VERIFIED_LOCALITIES
@@ -52,11 +53,15 @@ class _StopSteps:
 
     async def _discover(self, user_input, *, check_duplicate=True):
         try:
-            self.snapshot = await get_client(self.hass).fetch(user_input["url"])
+            # Bound interactive waits separately from a cold start with many stops.
+            async with asyncio.timeout(30):
+                self.snapshot = await fetch_snapshot(get_client(self.hass), user_input["url"])
         except InvalidStop:
             return "invalid_url"
         except SourceBlocked:
             return "blocked"
+        except (SourceBusy, TimeoutError):
+            return "busy"
         except SourceError:
             return "cannot_connect"
         if check_duplicate and self.snapshot.reference.stop_id in self._configured_ids():
@@ -334,6 +339,7 @@ class _StopSteps:
         )
 
     def _settings(self, user_input):
+        # A snapshot belongs to runtime memory only, never persisted to HA config.
         settings = {
             "url": self.snapshot.reference.url,
             "name": self.snapshot.name,
@@ -347,6 +353,9 @@ class _StopSteps:
         }
         if "interval" in user_input:
             settings["interval"] = user_input["interval"]
+        if self.source != "reconfigure" or settings != self._get_reconfigure_subentry().data:
+            pending = self.hass.data.setdefault(PENDING_SNAPSHOTS, {})
+            pending[self.snapshot.reference.url] = self.snapshot
         return settings
 
     def _placeholders(self):

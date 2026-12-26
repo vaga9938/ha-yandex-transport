@@ -211,6 +211,37 @@ def test_empty_stop_is_valid():
     assert parse_stop(page([]), REF, FETCHED).routes == ()
 
 
+@pytest.mark.parametrize("bad", [{}, "", None, 1, False])
+def test_wrong_nested_container_is_not_an_empty_timetable(bad):
+    with pytest.raises(InvalidPage):
+        parse_stop(page([transport("1", "bus", bad)]), REF, FETCHED)
+    with pytest.raises(InvalidPage):
+        parse_stop(page([transport("1", "bus", [thread("a", "A", bad)])]), REF, FETCHED)
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [None, {}, {"Estimated": {}}, {"unknown": True}, {"Scheduled": {"tzOffset": 0, "value": True}}],
+)
+def test_broken_event_is_not_a_valid_empty_schedule(bad):
+    with pytest.raises(InvalidPage):
+        parse_stop(page([transport("1", "bus", [thread("a", "A", [bad])])]), REF, FETCHED)
+
+
+def test_broken_optional_label_does_not_destroy_valid_arrivals():
+    direction = thread("a", {"invalid": True}, [event("Scheduled", 25)])
+    direction["EssentialStops"].append(None)
+    snapshot = parse_stop(page([transport("1", "bus", [direction])]), REF, FETCHED)
+    assert snapshot.routes[0].destination is None
+    assert len(snapshot.routes[0].arrivals) == 1
+    assert route_labels(snapshot.routes, "en") == {"bus:1:a": "7 · bus"}
+
+
+def test_nonfinite_json_is_rejected():
+    with pytest.raises(InvalidPage):
+        parse_stop(page([], extra=float("nan")), REF, FETCHED)
+
+
 def test_invalid_timestamp_or_duplicate_direction_is_rejected():
     malformed = thread("a", "A", [{"Scheduled": {"value": "invalid", "tzOffset": 0}}])
     with pytest.raises(InvalidPage, match="Invalid arrival time"):

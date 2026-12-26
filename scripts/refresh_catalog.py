@@ -3,7 +3,7 @@
 import argparse
 from io import BytesIO
 from pathlib import Path
-from urllib.request import urlopen
+from urllib.request import build_opener
 
 from custom_components.yandex_transport_plus.settlements import (
     INDEX,
@@ -11,6 +11,7 @@ from custom_components.yandex_transport_plus.settlements import (
     build_index,
     local_names,
 )
+from scripts.smoke_source import NoRedirect
 
 
 def main():
@@ -20,9 +21,7 @@ def main():
     if args.archive:
         data = build_index(args.archive)
     else:
-        with urlopen(SOURCE, timeout=45) as response:
-            if response.url != SOURCE:
-                raise ValueError("Unexpected redirect")
+        with build_opener(NoRedirect()).open(SOURCE, timeout=45) as response:
             raw = response.read(32_000_001)
         if len(raw) > 32_000_000:
             raise ValueError("Unexpected GeoNames download size")

@@ -16,7 +16,7 @@ async def async_get_config_entry_diagnostics(hass, entry):
                 "selected_routes": len(
                     coordinator.route_labels if coordinator else subentry.data["routes"]
                 ),
-                "available": bool(data and coordinator.last_update_success),
+                "available": bool(coordinator and coordinator.available),
                 "stale": coordinator.stale if coordinator else None,
                 "consecutive_failures": coordinator.failures if coordinator else None,
                 "last_success": data.fetched_at.isoformat() if data else None,
