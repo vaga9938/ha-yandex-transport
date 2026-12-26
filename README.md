@@ -1,5 +1,7 @@
 # Yandex Transport Plus
 
+Developed by an OpenAI Codex assistant.
+
 Неофициальная интеграция Home Assistant для общественного транспорта по данным публичных карточек Яндекс Карт. Форк [yandex_bus_arkhangelsk](https://github.com/Gakuzi/yandex_bus_arkhangelsk) автора Gakuzi (MIT).
 
 **Статус:** предварительная версия разработки 0.3.0. Состояние проверок и ограничения — в [docs/STATUS.md](docs/STATUS.md). Требуемый минимум HA — 2026.12.0, более старые версии не проверены.
