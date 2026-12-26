@@ -6,6 +6,8 @@ CITIES = {
         "en": "Barnaul",
         "stops": {
             "stop__9894403": ("РТИ", "https://yandex.ru/maps/197/barnaul/stops/stop__9894403/"),
+            "stop__9894404": ("РТИ", "https://yandex.ru/maps/197/barnaul/stops/stop__9894404/"),
+            "stop__9894832": ("Почта", "https://yandex.ru/maps/197/barnaul/stops/stop__9894832/"),
         },
     },
     "novoaltaysk": {

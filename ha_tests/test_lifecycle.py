@@ -86,15 +86,36 @@ async def test_prefix_and_verified_stop_selection(tmp_path, monkeypatch):
     client = hass.data[DOMAIN]
     original = client.fetch
     requested = []
+    matching_locality = False
 
     async def fetch(url):
         requested.append(url)
         snapshot = await original(url)
+        if matching_locality and snapshot.reference.stop_id == "stop__9686173":
+            return replace(
+                snapshot,
+                name="Прилуки",
+                region="moscow-and-moscow-oblast",
+                city_name="Москва и Московская область",
+            )
         return replace(snapshot, region="susuman", city_name="Сусуман")
 
     monkeypatch.setattr(client, "fetch", fetch)
     try:
         flow = hass.config_entries.flow
+        result = await flow.async_init(DOMAIN, context={"source": "user"}, data={"city": "barnaul"})
+        assert result["step_id"] == "stop"
+        choices = next(
+            value.config["options"]
+            for value in result["data_schema"].schema.values()
+            if hasattr(value, "config")
+        )
+        assert len(choices) == 30
+        labels = {item["value"]: item["label"] for item in choices}
+        assert "Зоопарк" in labels["stop__9894403"]
+        assert "Докучаево" in labels["stop__9894404"]
+        assert requested == []
+        flow.async_abort(result["flow_id"])
         result = await flow.async_init(DOMAIN, context={"source": "user"})
         result = await flow.async_configure(result["flow_id"], {"city_prefix": "Су-Су"})
         assert result["step_id"] == "city"
@@ -113,6 +134,20 @@ async def test_prefix_and_verified_stop_selection(tmp_path, monkeypatch):
         assert result["step_id"] == "city_url"
         result = await flow.async_configure(result["flow_id"], {"url": URL_A})
         assert result["errors"]["base"] == "wrong_city"
+        flow.async_abort(result["flow_id"])
+        result = await flow.async_init(
+            DOMAIN, context={"source": "user"}, data={"city_prefix": "Прилуки"}
+        )
+        result = await flow.async_configure(result["flow_id"], {"city": "Прилуки"})
+        assert result["step_id"] == "city_url"
+        assert result["data_schema"]({"stop": "stop__9686173"})["stop"] == "stop__9686173"
+        result = await flow.async_configure(result["flow_id"], {"stop": "stop__9686173"})
+        assert requested[-1].endswith("/stops/stop__9686173/")
+        assert result["errors"]["base"] == "wrong_city"
+        matching_locality = True
+        result = await flow.async_configure(result["flow_id"], {"stop": "stop__9686173"})
+        assert result["step_id"] == "routes"
+        assert result["description_placeholders"]["region"] == "Прилуки"
         flow.async_abort(result["flow_id"])
     finally:
         await hass.async_stop(force=True)
@@ -274,7 +309,7 @@ async def test_all_routes_and_per_stop_interval(tmp_path, monkeypatch):
         assert hass.states.get(new_sensor).attributes["route_present"]
         assert len(second.route_labels) == 1
         diagnostics = await async_get_config_entry_diagnostics(hass, entry)
-        assert diagnostics["parser_version"] == 3
+        assert diagnostics["parser_version"] == 4
         assert [stop["request_status"] for stop in diagnostics["stops"]] == ["ok", "ok"]
         assert [stop["interval_seconds"] for stop in diagnostics["stops"]] == [180, 240]
         assert [stop["selected_routes"] for stop in diagnostics["stops"]] == [3, 1]

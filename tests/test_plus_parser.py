@@ -110,11 +110,26 @@ def test_related_stops_are_deduplicated_and_restricted_to_valid_ids():
         {"id": "1235", "name": ""},
         {"name": "No ID"},
     ]
-    snapshot = parse_stop(page([transport("1", "bus", [direction])]), REF, FETCHED)
+    html = page(
+        [transport("1", "bus", [direction])],
+        searchResult={
+            "stops": [
+                {"id": REF.stop_id, "name": "Here"},
+                {"id": "stop__123", "name": "Terminal"},
+                {"id": "stop__456", "name": "Nearby platform"},
+                {"id": "123#wrong", "name": "Invalid"},
+                None,
+            ],
+        },
+        compositeName={"additionalName": "2A"},
+    )
+    snapshot = parse_stop(html, REF, FETCHED)
     assert [(s.stop_id, s.name) for s in snapshot.related_stops] == [
         ("stop__123", "Terminal"),
         ("1234", "Terminal"),
+        ("stop__456", "Nearby platform"),
     ]
+    assert snapshot.platform == "2A"
     assert snapshot.routes[0].destination == "Terminal"
 
 

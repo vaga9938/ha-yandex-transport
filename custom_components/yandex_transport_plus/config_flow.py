@@ -15,10 +15,20 @@ from .client import SourceBlocked, SourceError
 from .const import DEFAULT_INTERVAL, DOMAIN, MAX_INTERVAL, MIN_INTERVAL
 from .directory import KEY as DIRECTORY_KEY
 from .parser import InvalidStop
-from .route_stops import ROUTE_STOPS
+from .route_stops import ROUTE_STOPS, VERIFIED_LOCALITIES
 from .routes import route_labels
 
 _INTERVAL = vol.All(vol.Coerce(int), vol.Range(min=MIN_INTERVAL, max=MAX_INTERVAL))
+
+# Terminal names checked on the two separate public RTI stop pages.
+_VERIFIED_DIRECTIONS = {
+    "stop__9894403": ("Зоопарк", "Благодатное", "Научный городок"),
+    "stop__9894404": ("Докучаево", "Гипермаркет Алтай", "Депо № 3"),
+}
+
+
+def _linked_url(url, stop_id):
+    return f"{url.rsplit('/', 2)[0]}/{stop_id}/"
 
 
 class _StopSteps:
@@ -89,7 +99,7 @@ class _StopSteps:
                 if city in self.cities:
                     return await self._choose_city(city)
                 self.selected_name = city.split(" · ", 1)[0]
-                return await self.async_step_city_url()
+                return await self._discover_locality()
             else:
                 errors["base"] = "choose_city_or_url"
         labels = city_options(CITIES, self.language)
@@ -113,7 +123,7 @@ class _StopSteps:
             self.selected_name = self.matches[user_input["city"]]
             if self.selected_name in self.city_keys:
                 return await self._choose_city(self.city_keys[self.selected_name])
-            return await self.async_step_city_url()
+            return await self._discover_locality()
         labels = {key: key for key in self.matches}
         default = next(iter(labels)) if len(labels) == 1 else vol.UNDEFINED
         return self.async_show_form(
@@ -130,22 +140,56 @@ class _StopSteps:
             return await self.async_step_district()
         return await self.async_step_stop()
 
+    async def _discover_locality(self):
+        """Find links already advertised by public cards. The URL is verified on selection."""
+        self.locality_stops = {}
+        city = normalize_city(self.selected_name)
+
+        def find_links(anchor, stops):
+            for stop_id, name in stops:
+                # Recognize a locality name, not a substring inside another stop name.
+                bare_name = name.casefold().split(" – ", 1)[0]
+                for prefix in ("посёлок ", "поселок ", "село ", "деревня ", "пгт "):
+                    if bare_name.startswith(prefix):
+                        bare_name = bare_name.removeprefix(prefix)
+                        break
+                if normalize_city(bare_name) == city:
+                    self.locality_stops.setdefault(stop_id, (name, _linked_url(anchor, stop_id)))
+
+        for region, stops in ROUTE_STOPS.items():
+            anchor = next(iter(CITIES[region]["stops"].values()))[1]
+            find_links(anchor, stops.items())
+        for active in self.active_stops.values():
+            if active.data and not active.stale:
+                find_links(
+                    active.data.reference.url,
+                    ((stop.stop_id, stop.name) for stop in active.data.related_stops),
+                )
+        return await self.async_step_city_url()
+
     async def async_step_city_url(self, user_input=None):
         errors = {}
+        fields = {}
+        if self.locality_stops:
+            fields[vol.Optional("stop")] = self._select(self._stop_labels(self.locality_stops))
+        fields[vol.Optional("url", default="")] = str
         if user_input is not None:
-            error = await self._discover(user_input)
-            if not error:
-                city = CITIES.get(self.snapshot.region)
-                name = city["ru"] if city else self.snapshot.city_name
-                if name and normalize_city(name) == normalize_city(self.selected_name):
-                    return await self.async_step_routes()
-                error = "wrong_city"
-            errors["base"] = error
+            url = user_input.get("url", "").strip()
+            if not url and (stop_id := user_input.get("stop")):
+                url = self.locality_stops[stop_id][1]
+            if url:
+                error = await self._discover({"url": url})
+                if not error:
+                    name = self._locality_name()
+                    if name and normalize_city(name) == normalize_city(self.selected_name):
+                        return await self.async_step_routes()
+                    error = "wrong_city"
+                errors["base"] = error
+            else:
+                errors["base"] = "choose_stop_or_url"
         return self.async_show_form(
             step_id="city_url",
-            data_schema=vol.Schema(
-                {vol.Required("url", default=(user_input or {}).get("url", "")): str}
-            ),
+            data_schema=self.add_suggested_values_to_schema(vol.Schema(fields), user_input),
             description_placeholders={"city": self.selected_name},
             errors=errors,
         )
@@ -164,10 +208,9 @@ class _StopSteps:
 
     def _add_related(self, stops, reference, related):
         # Only the stop ID comes from the route data. Retain the validated HTTPS origin.
-        base = reference.rsplit("/", 2)[0]
         for key, name in related.items():
             if key not in self.known_stops:
-                stops.setdefault(key, (name, f"{base}/{key}/"))
+                stops.setdefault(key, (name, _linked_url(reference, key)))
 
     async def _stop_choices(self):
         _, catalog = self.cities[self.city]
@@ -213,29 +256,64 @@ class _StopSteps:
             if error:
                 errors["base"] = error
         else:
-            stop_id = user_input["stop"]
-            if stop_id in self._configured_ids():
+            stop_id = user_input.get("stop")
+            url = user_input.get("url", "").strip()
+            if url:
+                error = await self._discover({"url": url})
+            elif not stop_id:
+                error = "choose_stop_or_url"
+            elif stop_id in self._configured_ids():
                 error = "already_configured"
             else:
                 error = await self._discover({"url": self.stops[stop_id][1]})
-            if not error and stop_id in self.known_stops and self.snapshot.region != self.city:
+            if (
+                not error
+                and not url
+                and stop_id in self.known_stops
+                and self.snapshot.region != self.city
+            ):
                 error = "wrong_city"
             if not error:
                 return await self.async_step_routes()
             errors["base"] = error
 
-        counts = Counter(name for name, _ in self.stops.values())
-        labels = {
-            key: f"{name} · {key}" if counts[name] > 1 else name
-            for key, (name, _) in self.stops.items()
-        }
-        schema = vol.Schema({vol.Required("stop"): self._select(labels)})
+        schema = vol.Schema(
+            {
+                vol.Optional("stop"): self._select(self._stop_labels(self.stops)),
+                vol.Optional("url", default=""): str,
+            }
+        )
         return self.async_show_form(
             step_id="stop",
             data_schema=self.add_suggested_values_to_schema(schema, user_input),
             description_placeholders={"city": city},
             errors=errors,
         )
+
+    def _stop_labels(self, stops):
+        counts = Counter(name for name, _ in stops.values())
+        labels = {}
+        towards = "до" if self.language == "ru" else "to"
+        for stop_id, (name, _) in stops.items():
+            if counts[name] > 1:
+                active = self.active_stops.get(stop_id)
+                snapshot = active.data if active and not active.stale else None
+                platform = snapshot.platform if snapshot else None
+                destinations = (
+                    tuple(
+                        dict.fromkeys(
+                            route.destination for route in snapshot.routes if route.destination
+                        )
+                    )
+                    if snapshot
+                    else _VERIFIED_DIRECTIONS.get(stop_id, ())
+                )
+                details = platform or (
+                    f"{towards} {', '.join(destinations[:3])}" if destinations else ""
+                )
+                name = " · ".join(part for part in (name, details, stop_id) if part)
+            labels[stop_id] = name
+        return labels
 
     def _routes_schema(self, saved=None):
         choices = route_labels(self.snapshot.routes, self.hass.config.language)
@@ -274,7 +352,20 @@ class _StopSteps:
     def _placeholders(self):
         city = CITIES.get(self.snapshot.region)
         region = city[self.language] if city else self.snapshot.city_name or self.snapshot.region
-        return {"name": self.snapshot.name, "region": region}
+        if not city:
+            region = self._locality_name() or region
+        name = self.snapshot.name
+        if self.snapshot.platform and self.snapshot.platform not in name:
+            name = f"{name} · {self.snapshot.platform}"
+        return {"name": name, "region": region}
+
+    def _locality_name(self):
+        snapshot = self.snapshot
+        verified = VERIFIED_LOCALITIES.get(snapshot.reference.stop_id)
+        if verified and snapshot.region == verified[1] and snapshot.name == verified[0]:
+            return verified[0]
+        city = CITIES.get(snapshot.region)
+        return city["ru"] if city else snapshot.locality or snapshot.city_name
 
 
 class TransportConfigFlow(_StopSteps, config_entries.ConfigFlow, domain=DOMAIN):
