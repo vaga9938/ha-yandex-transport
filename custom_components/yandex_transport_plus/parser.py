@@ -7,7 +7,7 @@ from datetime import UTC, datetime, timedelta, timezone
 from html.parser import HTMLParser
 from urllib.parse import urlsplit, urlunsplit
 
-PARSER_VERSION = 2
+PARSER_VERSION = 3
 
 
 class InvalidStop(ValueError):
@@ -59,6 +59,7 @@ class Snapshot:
     fetched_at: datetime
     routes: tuple[Route, ...]
     related_stops: tuple[RelatedStop, ...] = ()
+    city_name: str | None = None
 
 
 def parse_reference(raw: str) -> StopReference:
@@ -142,6 +143,8 @@ def parse_stop(html: str, reference: StopReference, fetched_at: datetime) -> Sna
             raise InvalidPage("Response stop ID differs from requested ID")
         name = stop["name"]
         region = stop["region"]["seoname"]
+        names = stop["region"].get("names")
+        city_name = names.get("nominative") if isinstance(names, dict) else None
         observed_at = datetime.fromtimestamp(int(stop["currentTime"]) / 1000, tz=UTC)
         transports = stop["transports"]
         if (
@@ -208,4 +211,5 @@ def parse_stop(html: str, reference: StopReference, fetched_at: datetime) -> Sna
         fetched_at,
         tuple(routes.values()),
         tuple(related.values()),
+        city_name if isinstance(city_name, str) else None,
     )

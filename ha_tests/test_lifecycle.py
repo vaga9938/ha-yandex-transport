@@ -81,6 +81,44 @@ async def setup_hass(path, monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_prefix_and_verified_stop_selection(tmp_path, monkeypatch):
+    hass = await setup_hass(tmp_path, monkeypatch)
+    client = hass.data[DOMAIN]
+    original = client.fetch
+    requested = []
+
+    async def fetch(url):
+        requested.append(url)
+        snapshot = await original(url)
+        return replace(snapshot, region="susuman", city_name="Сусуман")
+
+    monkeypatch.setattr(client, "fetch", fetch)
+    try:
+        flow = hass.config_entries.flow
+        result = await flow.async_init(DOMAIN, context={"source": "user"})
+        result = await flow.async_configure(result["flow_id"], {"city_prefix": "Су-Су"})
+        assert result["step_id"] == "city"
+        assert result["data_schema"]({})["city"] == "Сусуман"
+        assert requested == []
+        result = await flow.async_configure(result["flow_id"], {"city": "Сусуман"})
+        assert result["step_id"] == "stop"
+        assert requested[0].endswith("/stops/2455349336/")
+        result = await flow.async_configure(result["flow_id"], {"stop": "2455349336"})
+        assert result["step_id"] == "routes"
+        flow.async_abort(result["flow_id"])
+        result = await flow.async_init(
+            DOMAIN, context={"source": "user"}, data={"city_prefix": "Палатка"}
+        )
+        result = await flow.async_configure(result["flow_id"], {"city": "Палатка"})
+        assert result["step_id"] == "city_url"
+        result = await flow.async_configure(result["flow_id"], {"url": URL_A})
+        assert result["errors"]["base"] == "wrong_city"
+        flow.async_abort(result["flow_id"])
+    finally:
+        await hass.async_stop(force=True)
+
+
+@pytest.mark.asyncio
 async def test_two_cities_from_saved_pages(tmp_path, monkeypatch):
     hass = await setup_hass(tmp_path, monkeypatch)
     fixtures = Path(__file__).parents[1] / "tests" / "fixtures"
@@ -236,7 +274,7 @@ async def test_all_routes_and_per_stop_interval(tmp_path, monkeypatch):
         assert hass.states.get(new_sensor).attributes["route_present"]
         assert len(second.route_labels) == 1
         diagnostics = await async_get_config_entry_diagnostics(hass, entry)
-        assert diagnostics["parser_version"] == 2
+        assert diagnostics["parser_version"] == 3
         assert [stop["request_status"] for stop in diagnostics["stops"]] == ["ok", "ok"]
         assert [stop["interval_seconds"] for stop in diagnostics["stops"]] == [180, 240]
         assert [stop["selected_routes"] for stop in diagnostics["stops"]] == [3, 1]

@@ -10,8 +10,10 @@ from homeassistant.helpers.selector import SelectSelector, SelectSelectorConfig,
 
 from . import get_client
 from .catalog import CITIES
+from .city_search import city_options, find_cities, normalize_city
 from .client import SourceBlocked, SourceError
 from .const import DEFAULT_INTERVAL, DOMAIN, MAX_INTERVAL, MIN_INTERVAL
+from .directory import KEY as DIRECTORY_KEY
 from .parser import InvalidStop
 from .route_stops import ROUTE_STOPS
 from .routes import route_labels
@@ -30,7 +32,8 @@ class _StopSteps:
         for entry in self.hass.config_entries.async_entries(DOMAIN):
             for subentry in entry.get_subentries_of_type("stop"):
                 data = subentry.data
-                _, stops = cities.setdefault(data["region"], (data["region"], {}))
+                label = data.get("city_name") or data["region"]
+                _, stops = cities.setdefault(data["region"], (label, {}))
                 stops[subentry.unique_id] = (data["name"], data["url"])
                 coordinator = getattr(entry, "runtime_data", {}).get(subentry.subentry_id)
                 if coordinator:
@@ -53,13 +56,12 @@ class _StopSteps:
     def _configured_ids(self):
         return set()
 
-    def _select(self, options):
+    def _select(self, options, *, by_population=False):
+        if not by_population:
+            options = dict(sorted(options.items(), key=lambda item: item[1]))
         return SelectSelector(
             SelectSelectorConfig(
-                options=[
-                    {"value": key, "label": label}
-                    for key, label in sorted(options.items(), key=lambda item: item[1])
-                ],
+                options=[{"value": key, "label": label} for key, label in options.items()],
                 mode=SelectSelectorMode.DROPDOWN,
             )
         )
@@ -72,24 +74,79 @@ class _StopSteps:
                 if not (error := await self._discover(user_input)):
                     return await self.async_step_routes()
                 errors["base"] = error
+            elif prefix := user_input.get("city_prefix", "").strip():
+                self.city_keys = {
+                    CITIES[key]["ru"] if key in CITIES else label: key
+                    for key, (label, _) in self.cities.items()
+                }
+                self.matches = await self.hass.async_add_executor_job(
+                    find_cities, prefix, self.city_keys, self.hass.data.get(DIRECTORY_KEY)
+                )
+                if self.matches:
+                    return await self.async_step_city()
+                errors["base"] = "city_not_found"
             elif city := user_input.get("city"):
-                self.city = city
-                self.districts = CITIES.get(city, {}).get("districts", {})
-                if self.districts:
-                    return await self.async_step_district()
-                return await self.async_step_stop()
+                if city in self.cities:
+                    return await self._choose_city(city)
+                self.selected_name = city.split(" · ", 1)[0]
+                return await self.async_step_city_url()
             else:
                 errors["base"] = "choose_city_or_url"
-        labels = {key: city[0] for key, city in self.cities.items()}
+        labels = city_options(CITIES, self.language)
+        for key, (label, _) in self.cities.items():
+            labels.setdefault(key, label)
         schema = vol.Schema(
             {
-                vol.Optional("city"): self._select(labels),
+                vol.Optional("city_prefix", default=""): str,
+                vol.Optional("city"): self._select(labels, by_population=True),
                 vol.Optional("url", default=""): str,
             }
         )
         return self.async_show_form(
             step_id="user",
             data_schema=self.add_suggested_values_to_schema(schema, user_input),
+            errors=errors,
+        )
+
+    async def async_step_city(self, user_input=None):
+        if user_input is not None:
+            self.selected_name = self.matches[user_input["city"]]
+            if self.selected_name in self.city_keys:
+                return await self._choose_city(self.city_keys[self.selected_name])
+            return await self.async_step_city_url()
+        labels = {key: key for key in self.matches}
+        default = next(iter(labels)) if len(labels) == 1 else vol.UNDEFINED
+        return self.async_show_form(
+            step_id="city",
+            data_schema=vol.Schema(
+                {vol.Required("city", default=default): self._select(labels, by_population=True)}
+            ),
+        )
+
+    async def _choose_city(self, city):
+        self.city = city
+        self.districts = CITIES.get(city, {}).get("districts", {})
+        if self.districts:
+            return await self.async_step_district()
+        return await self.async_step_stop()
+
+    async def async_step_city_url(self, user_input=None):
+        errors = {}
+        if user_input is not None:
+            error = await self._discover(user_input)
+            if not error:
+                city = CITIES.get(self.snapshot.region)
+                name = city["ru"] if city else self.snapshot.city_name
+                if name and normalize_city(name) == normalize_city(self.selected_name):
+                    return await self.async_step_routes()
+                error = "wrong_city"
+            errors["base"] = error
+        return self.async_show_form(
+            step_id="city_url",
+            data_schema=vol.Schema(
+                {vol.Required("url", default=(user_input or {}).get("url", "")): str}
+            ),
+            description_placeholders={"city": self.selected_name},
             errors=errors,
         )
 
@@ -203,6 +260,7 @@ class _StopSteps:
             "url": self.snapshot.reference.url,
             "name": self.snapshot.name,
             "region": self.snapshot.region,
+            "city_name": self.snapshot.city_name,
             "alias": user_input["alias"],
             "all_routes": user_input["all_routes"],
             "routes": self.choices
@@ -215,7 +273,7 @@ class _StopSteps:
 
     def _placeholders(self):
         city = CITIES.get(self.snapshot.region)
-        region = city[self.language] if city else self.snapshot.region
+        region = city[self.language] if city else self.snapshot.city_name or self.snapshot.region
         return {"name": self.snapshot.name, "region": region}
 
 

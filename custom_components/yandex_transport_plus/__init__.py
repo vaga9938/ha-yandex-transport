@@ -20,8 +20,10 @@ async def async_setup_entry(hass, entry):
     from homeassistant.helpers import entity_registry as er
 
     from .coordinator import StopCoordinator
+    from .directory import setup_directory
 
     await _register_cards(hass)
+    await setup_directory(hass, entry)
     client = get_client(hass)
     entry.runtime_data = {
         subentry.subentry_id: StopCoordinator(

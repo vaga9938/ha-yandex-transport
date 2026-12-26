@@ -4,10 +4,25 @@
       "user": {
         "title": "Add the first stop",
         "data": {
-          "city": "City",
+          "city_prefix": "Search by name prefix",
+          "city": "City by population",
           "url": "Yandex Maps stop URL (optional)"
         },
-        "description": "Choose a city from the catalog or paste a full stop URL. A URL takes precedence."
+        "description": "Enter the start of a city, town or village name or select a city. A stop URL takes precedence."
+      },
+      "city": {
+        "title": "Select a locality",
+        "description": "Matches start with your text. Refine your search if there are more than 200 results.",
+        "data": {
+          "city": "Locality"
+        }
+      },
+      "city_url": {
+        "title": "Stop URL",
+        "description": "{city} · No verified stops are listed yet. Paste the full Yandex Maps stop URL.",
+        "data": {
+          "url": "Yandex Maps stop URL"
+        }
       },
       "district": {
         "title": "Choose a district",
@@ -40,7 +55,8 @@
       "cannot_connect": "Could not obtain a valid stop page.",
       "already_configured": "This stop is already configured.",
       "choose_city_or_url": "Choose a city or enter a stop URL.",
-      "wrong_city": "This stop belongs to a different city. Check the URL in Yandex Maps."
+      "wrong_city": "This stop belongs to a different city. Check the URL in Yandex Maps.",
+      "city_not_found": "No locality found. Check the prefix or paste a stop URL."
     },
     "abort": {
       "already_configured": "The integration is already configured."
@@ -57,10 +73,25 @@
         "user": {
           "title": "Add stop",
           "data": {
-            "city": "City",
+            "city_prefix": "Search by name prefix",
+            "city": "City by population",
             "url": "Yandex Maps stop URL (optional)"
           },
-          "description": "Choose a city from the catalog or paste a full stop URL. A URL takes precedence."
+          "description": "Enter the start of a city, town or village name or select a city. A stop URL takes precedence."
+        },
+        "city": {
+          "title": "Select a locality",
+          "description": "Matches start with your text. Refine your search if there are more than 200 results.",
+          "data": {
+            "city": "Locality"
+          }
+        },
+        "city_url": {
+          "title": "Stop URL",
+          "description": "{city} · No verified stops are listed yet. Paste the full Yandex Maps stop URL.",
+          "data": {
+            "url": "Yandex Maps stop URL"
+          }
         },
         "district": {
           "title": "Choose a district",
@@ -103,7 +134,8 @@
         "cannot_connect": "Could not obtain a valid stop page.",
         "already_configured": "This stop is already configured.",
         "choose_city_or_url": "Choose a city or enter a stop URL.",
-        "wrong_city": "This stop belongs to a different city. Check the URL in Yandex Maps."
+        "wrong_city": "This stop belongs to a different city. Check the URL in Yandex Maps.",
+        "city_not_found": "No locality found. Check the prefix or paste a stop URL."
       },
       "abort": {
         "blocked": "The source rejected access. Requests are suspended.",

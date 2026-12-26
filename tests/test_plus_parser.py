@@ -2,11 +2,14 @@
 
 import json
 from datetime import UTC, datetime
+from io import BytesIO
 from pathlib import Path
+from zipfile import ZipFile
 
 import pytest
 
 from custom_components.yandex_transport_plus.catalog import CITIES
+from custom_components.yandex_transport_plus.city_search import city_options, find_cities
 from custom_components.yandex_transport_plus.parser import (
     InvalidPage,
     InvalidStop,
@@ -15,9 +18,63 @@ from custom_components.yandex_transport_plus.parser import (
 )
 from custom_components.yandex_transport_plus.route_stops import ROUTE_STOPS
 from custom_components.yandex_transport_plus.routes import route_labels
+from custom_components.yandex_transport_plus.settlements import build_index, read_index
 
 FETCHED = datetime(2026, 12, 19, 21, 0, tzinfo=UTC)
 REF = parse_reference("https://yandex.ru/maps/213/moscow/stops/stop__123456/")
+
+
+def test_city_prefix_search_and_population_order():
+    options = city_options(CITIES, "ru")
+    assert list(options.values())[:5] == [
+        "Москва",
+        "Санкт-Петербург",
+        "Новосибирск",
+        "Екатеринбург",
+        "Казань",
+    ]
+    assert find_cities("Су-Су", {}) == {"Сусуман": "Сусуман"}
+    assert find_cities("  су су ", {}) == {"Сусуман": "Сусуман"}
+    assert "Орёл" in find_cities("орел", {})
+    assert "Палатка" in find_cities("Палат", {})
+    assert "Сусуман" not in find_cities("суман", {})
+    assert next(iter(find_cities("Су", {}))) == "Сургут"
+    assert not find_cities("---", {})
+
+
+def test_settlement_archive_filters_places_and_retains_largest_population():
+    def row(alias, kind, population):
+        fields = [""] * 19
+        fields[1], fields[3], fields[6], fields[7], fields[14] = (
+            "Test",
+            alias,
+            "P",
+            kind,
+            str(population),
+        )
+        return "\t".join(fields)
+
+    archive = BytesIO()
+    with ZipFile(archive, "w") as source:
+        source.writestr(
+            "RU.txt",
+            "\n".join(
+                [
+                    row("Test,Палатка", "PPL", 10),
+                    row("Палатка", "PPLA2", 30),
+                    row("Старое", "PPLQ", 99),
+                    row("Район", "PPLX", 50),
+                ]
+            ),
+        )
+    index = read_index(build_index(archive))
+    assert index == {"Палатка": 30}
+    assert find_cities("Палат", {}, index) == {"Палатка": "Палатка"}
+
+
+def test_stop_page_from_a_new_city_preserves_local_name():
+    html = page([], region={"seoname": "test-city", "names": {"nominative": "Тестовый"}})
+    assert parse_stop(html, REF, FETCHED).city_name == "Тестовый"
 
 
 def test_catalog_stop_urls_are_valid_and_unique():
