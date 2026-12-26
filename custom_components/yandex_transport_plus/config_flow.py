@@ -13,6 +13,7 @@ from .catalog import CITIES
 from .client import SourceBlocked, SourceError
 from .const import DEFAULT_INTERVAL, DOMAIN, MAX_INTERVAL, MIN_INTERVAL
 from .parser import InvalidStop
+from .route_stops import ROUTE_STOPS
 from .routes import route_labels
 
 _INTERVAL = vol.All(vol.Coerce(int), vol.Range(min=MIN_INTERVAL, max=MAX_INTERVAL))
@@ -73,6 +74,9 @@ class _StopSteps:
                 errors["base"] = error
             elif city := user_input.get("city"):
                 self.city = city
+                self.districts = CITIES.get(city, {}).get("districts", {})
+                if self.districts:
+                    return await self.async_step_district()
                 return await self.async_step_stop()
             else:
                 errors["base"] = "choose_city_or_url"
@@ -89,68 +93,90 @@ class _StopSteps:
             errors=errors,
         )
 
-    async def async_step_stop(self, user_input=None):
-        city, stops = self.cities[self.city]
-        errors = {}
+    async def async_step_district(self, user_input=None):
         if user_input is not None:
-            stop_id = user_input["stop"]
-            url = stops[stop_id][1]
-            browse = user_input["browse_routes"]
-            active = self.active_stops.get(stop_id)
-            if browse and active and active.data and not active.stale:
-                self.snapshot = active.data
-                error = None
-            else:
-                error = await self._discover({"url": url}, check_duplicate=not browse)
-            if not error and self.snapshot.region != self.city:
-                error = "wrong_city"
-            if not error and not browse:
-                return await self.async_step_routes()
-            if not error:
-                self.anchor = self.snapshot
-                configured = self._configured_ids()
-                self.related = {
-                    stop.stop_id: stop.name
-                    for stop in self.anchor.related_stops
-                    if stop.stop_id not in configured
-                }
-                if self.related:
-                    return await self.async_step_related()
-                error = "no_related"
-            errors["base"] = error
-        labels = {key: stop[0] for key, stop in stops.items()}
-        schema = vol.Schema(
-            {
-                vol.Required("stop"): self._select(labels),
-                vol.Optional("browse_routes", default=False): bool,
-            }
+            self.district = user_input["district"]
+            return await self.async_step_stop()
+        labels = {key: district[self.language] for key, district in self.districts.items()}
+        labels["all"] = "Все районы" if self.language == "ru" else "All districts"
+        return self.async_show_form(
+            step_id="district",
+            data_schema=vol.Schema({vol.Required("district", default="all"): self._select(labels)}),
+            description_placeholders={"city": self.cities[self.city][0]},
         )
+
+    def _add_related(self, stops, reference, related):
+        # Only the stop ID comes from the route data. Retain the validated HTTPS origin.
+        base = reference.rsplit("/", 2)[0]
+        for key, name in related.items():
+            if key not in self.known_stops:
+                stops.setdefault(key, (name, f"{base}/{key}/"))
+
+    async def _stop_choices(self):
+        _, catalog = self.cities[self.city]
+        self.known_stops = {key for _, stops in self.cities.values() for key in stops}
+        if self.districts and self.district != "all":
+            ids = self.districts[self.district]["stops"]
+            return {key: catalog[key] for key in ids}, None
+
+        stops = dict(catalog)
+        anchor = next(iter(catalog.values()))[1]
+        self._add_related(stops, anchor, ROUTE_STOPS.get(self.city, {}))
+        has_snapshot = False
+        for key in catalog:
+            active = self.active_stops.get(key)
+            if active and active.data and not active.stale:
+                has_snapshot = True
+                self._add_related(
+                    stops,
+                    active.data.reference.url,
+                    {stop.stop_id: stop.name for stop in active.data.related_stops},
+                )
+
+        # A city without a local route sample needs only one page, never a crawl.
+        if self.city not in ROUTE_STOPS and not has_snapshot:
+            if error := await self._discover({"url": anchor}, check_duplicate=False):
+                return stops, error
+            if self.snapshot.region != self.city:
+                return stops, "wrong_city"
+            self._add_related(
+                stops,
+                self.snapshot.reference.url,
+                {stop.stop_id: stop.name for stop in self.snapshot.related_stops},
+            )
+        return stops, None
+
+    async def async_step_stop(self, user_input=None):
+        city = self.cities[self.city][0]
+        if self.districts and self.district != "all":
+            city = f"{city} · {self.districts[self.district][self.language]}"
+        errors = {}
+        if user_input is None:
+            self.stops, error = await self._stop_choices()
+            if error:
+                errors["base"] = error
+        else:
+            stop_id = user_input["stop"]
+            if stop_id in self._configured_ids():
+                error = "already_configured"
+            else:
+                error = await self._discover({"url": self.stops[stop_id][1]})
+            if not error and stop_id in self.known_stops and self.snapshot.region != self.city:
+                error = "wrong_city"
+            if not error:
+                return await self.async_step_routes()
+            errors["base"] = error
+
+        counts = Counter(name for name, _ in self.stops.values())
+        labels = {
+            key: f"{name} · {key}" if counts[name] > 1 else name
+            for key, (name, _) in self.stops.items()
+        }
+        schema = vol.Schema({vol.Required("stop"): self._select(labels)})
         return self.async_show_form(
             step_id="stop",
             data_schema=self.add_suggested_values_to_schema(schema, user_input),
             description_placeholders={"city": city},
-            errors=errors,
-        )
-
-    async def async_step_related(self, user_input=None):
-        errors = {}
-        if user_input is not None:
-            # The source provides IDs, not city names. Check the selected page before saving.
-            base = self.anchor.reference.url.rsplit("/", 2)[0]
-            url = f"{base}/{user_input['stop']}/"
-            if not (error := await self._discover({"url": url})):
-                return await self.async_step_routes()
-            errors["base"] = error
-        counts = Counter(self.related.values())
-        labels = {
-            key: f"{name} · {key}" if counts[name] > 1 else name
-            for key, name in self.related.items()
-        }
-        schema = vol.Schema({vol.Required("stop"): self._select(labels)})
-        return self.async_show_form(
-            step_id="related",
-            data_schema=self.add_suggested_values_to_schema(schema, user_input),
-            description_placeholders={"name": self.anchor.name},
             errors=errors,
         )
 

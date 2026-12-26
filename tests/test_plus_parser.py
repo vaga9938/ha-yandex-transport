@@ -13,6 +13,7 @@ from custom_components.yandex_transport_plus.parser import (
     parse_reference,
     parse_stop,
 )
+from custom_components.yandex_transport_plus.route_stops import ROUTE_STOPS
 from custom_components.yandex_transport_plus.routes import route_labels
 
 FETCHED = datetime(2026, 12, 19, 21, 0, tzinfo=UTC)
@@ -23,10 +24,21 @@ def test_catalog_stop_urls_are_valid_and_unique():
     seen = set()
     for city in CITIES.values():
         assert city["ru"] and city["en"] and city["stops"]
+        for district in city.get("districts", {}).values():
+            assert district["ru"] and district["en"] and district["stops"]
+            assert set(district["stops"]) <= set(city["stops"])
         for stop_id, (name, url) in city["stops"].items():
             assert name and parse_reference(url).stop_id == stop_id
             assert stop_id not in seen
             seen.add(stop_id)
+    for city, stops in ROUTE_STOPS.items():
+        assert city in CITIES
+        for stop_id, name in stops.items():
+            assert (
+                name
+                and parse_reference(f"https://yandex.ru/maps/213/moscow/stops/{stop_id}/").stop_id
+                == stop_id
+            )
 
 
 def test_related_stops_are_deduplicated_and_restricted_to_valid_ids():
