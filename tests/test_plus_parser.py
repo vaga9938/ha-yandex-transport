@@ -29,6 +29,26 @@ def test_catalog_stop_urls_are_valid_and_unique():
             seen.add(stop_id)
 
 
+def test_related_stops_are_deduplicated_and_restricted_to_valid_ids():
+    direction = thread("a", "Terminal", [])
+    direction["EssentialStops"] = [
+        {"id": REF.stop_id, "name": "Here"},
+        {"id": "stop__123", "name": "Terminal", "info": {"lastStop": True}},
+        {"id": "stop__123", "name": "Terminal"},
+        {"id": "1234", "name": "Terminal"},
+        {"id": "https://example.org/", "name": "Invalid"},
+        {"id": "../123", "name": "Invalid"},
+        {"id": "1235", "name": ""},
+        {"name": "No ID"},
+    ]
+    snapshot = parse_stop(page([transport("1", "bus", [direction])]), REF, FETCHED)
+    assert [(s.stop_id, s.name) for s in snapshot.related_stops] == [
+        ("stop__123", "Terminal"),
+        ("1234", "Terminal"),
+    ]
+    assert snapshot.routes[0].destination == "Terminal"
+
+
 def thread(identifier, destination, events):
     return {
         "threadId": identifier,

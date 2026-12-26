@@ -1,6 +1,20 @@
 """Verified public stop links. No network access is needed to browse the catalog."""
 
 CITIES = {
+    "saint-petersburg": {
+        "ru": "Санкт-Петербург",
+        "en": "Saint Petersburg",
+        "stops": {
+            "stop__10069330": (
+                "Конногвардейский бульвар",
+                "https://yandex.ru/maps/2/saint-petersburg/stops/stop__10069330/",
+            ),
+            "stop__10072862": (
+                "Почтамтский переулок",
+                "https://yandex.ru/maps/2/saint-petersburg/stops/stop__10072862/",
+            ),
+        },
+    },
     "arkhangelsk": {
         "ru": "Архангельск",
         "en": "Arkhangelsk",
@@ -8,6 +22,14 @@ CITIES = {
             "1543209162": (
                 "Лесозавод № 3",
                 "https://yandex.ru/maps/20/arkhangelsk/stops/1543209162/",
+            ),
+            "1543209342": (
+                "Улица Малиновского",
+                "https://yandex.ru/maps/20/arkhangelsk/stops/1543209342/",
+            ),
+            "1543208830": (
+                "Ленинградский проспект, 350",
+                "https://yandex.ru/maps/20/arkhangelsk/stops/1543208830/",
             ),
         },
     },
@@ -42,6 +64,10 @@ CITIES = {
             "stop__9887464": (
                 "9-я Северная линия",
                 "https://yandex.ru/maps/213/moscow/stops/stop__9887464/",
+            ),
+            "3632067864": (
+                "МЦД Долгопрудная · 1A",
+                "https://yandex.ru/maps/213/moscow/stops/3632067864/",
             ),
         },
     },

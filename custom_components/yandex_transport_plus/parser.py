@@ -7,7 +7,7 @@ from datetime import UTC, datetime, timedelta, timezone
 from html.parser import HTMLParser
 from urllib.parse import urlsplit, urlunsplit
 
-PARSER_VERSION = 1
+PARSER_VERSION = 2
 
 
 class InvalidStop(ValueError):
@@ -45,6 +45,12 @@ class Route:
 
 
 @dataclass(frozen=True)
+class RelatedStop:
+    stop_id: str
+    name: str
+
+
+@dataclass(frozen=True)
 class Snapshot:
     reference: StopReference
     name: str
@@ -52,6 +58,7 @@ class Snapshot:
     observed_at: datetime
     fetched_at: datetime
     routes: tuple[Route, ...]
+    related_stops: tuple[RelatedStop, ...] = ()
 
 
 def parse_reference(raw: str) -> StopReference:
@@ -146,6 +153,7 @@ def parse_stop(html: str, reference: StopReference, fetched_at: datetime) -> Sna
         ):
             raise InvalidPage("Invalid stop metadata")
         routes = {}
+        related = {}
         for transport in transports:
             for thread in transport["threads"]:
                 if not all(
@@ -162,12 +170,19 @@ def parse_stop(html: str, reference: StopReference, fetched_at: datetime) -> Sna
                         key=lambda arrival: arrival.at,
                     )
                 )
+                essential = thread.get("EssentialStops", [])
+                for item in essential:
+                    stop_id = str(item.get("id", ""))
+                    stop_name = item.get("name")
+                    if (
+                        stop_id != reference.stop_id
+                        and re.fullmatch(r"(?:stop__)?\d+", stop_id)
+                        and isinstance(stop_name, str)
+                        and stop_name.strip()
+                    ):
+                        related.setdefault(stop_id, RelatedStop(stop_id, stop_name.strip()))
                 destination = next(
-                    (
-                        item["name"]
-                        for item in thread.get("EssentialStops", [])
-                        if item.get("info", {}).get("lastStop")
-                    ),
+                    (item["name"] for item in essential if item.get("info", {}).get("lastStop")),
                     None,
                 )
                 route = Route(
@@ -185,4 +200,12 @@ def parse_stop(html: str, reference: StopReference, fetched_at: datetime) -> Sna
         if isinstance(err, InvalidPage):
             raise
         raise InvalidPage("Unexpected stop structure") from err
-    return Snapshot(reference, name, region, observed_at, fetched_at, tuple(routes.values()))
+    return Snapshot(
+        reference,
+        name,
+        region,
+        observed_at,
+        fetched_at,
+        tuple(routes.values()),
+        tuple(related.values()),
+    )
