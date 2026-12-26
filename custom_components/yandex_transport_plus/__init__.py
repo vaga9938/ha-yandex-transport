@@ -3,7 +3,7 @@
 from pathlib import Path
 
 from .client import StopClient
-from .const import DEFAULT_INTERVAL, DOMAIN
+from .const import DOMAIN, PENDING_SNAPSHOTS
 
 PLATFORMS = ["sensor"]
 
@@ -17,48 +17,13 @@ def get_client(hass):
 
 
 async def async_setup_entry(hass, entry):
-    from homeassistant.helpers import entity_registry as er
-
-    from .coordinator import StopCoordinator
     from .directory import setup_directory
 
     await _register_cards(hass)
     await setup_directory(hass, entry)
-    client = get_client(hass)
-    entry.runtime_data = {
-        subentry.subentry_id: StopCoordinator(
-            hass,
-            entry,
-            client,
-            subentry,
-            subentry.data.get("interval", entry.options.get("interval", DEFAULT_INTERVAL)),
-        )
-        for subentry in entry.get_subentries_of_type("stop")
-    }
-    registry = er.async_get(hass)
-    for entity in er.async_entries_for_config_entry(registry, entry.entry_id):
-        coordinator = entry.runtime_data.get(entity.config_subentry_id)
-        if coordinator is None:
-            continue
-        prefix = f"{coordinator.subentry.unique_id}:route:"
-        if not entity.unique_id.startswith(prefix):
-            continue
-        route_id = entity.unique_id.removeprefix(prefix)
-        if coordinator.all_routes:
-            coordinator.route_labels.setdefault(route_id, entity.original_name or route_id)
-        elif route_id not in coordinator.route_labels:
-            registry.async_remove(entity.entity_id)
+    entry.runtime_data = {}
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
-    for coordinator in entry.runtime_data.values():
-        entry.async_create_background_task(
-            hass, coordinator.async_refresh(), "Initial stop refresh"
-        )
-    entry.async_on_unload(entry.add_update_listener(_reload))
     return True
-
-
-async def _reload(hass, entry):
-    await hass.config_entries.async_reload(entry.entry_id)
 
 
 async def async_unload_entry(hass, entry):
@@ -68,6 +33,7 @@ async def async_unload_entry(hass, entry):
 async def async_remove_entry(hass, entry):
     from homeassistant.components.frontend import remove_extra_js_url
 
+    hass.data.pop(PENDING_SNAPSHOTS, None)
     marker = f"{DOMAIN}_cards_loaded"
     if hass.data.pop(marker, False):
         remove_extra_js_url(hass, f"/{DOMAIN}/transport-card.js")

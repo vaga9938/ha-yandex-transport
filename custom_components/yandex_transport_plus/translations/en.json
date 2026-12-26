@@ -59,7 +59,8 @@
       "choose_city_or_url": "Choose a city or enter a stop URL.",
       "wrong_city": "This stop belongs to a different city. Check the URL in Yandex Maps.",
       "city_not_found": "No locality found. Check the prefix or paste a stop URL.",
-      "choose_stop_or_url": "Select a stop or paste its URL."
+      "choose_stop_or_url": "Select a stop or paste its URL.",
+      "busy": "The source is temporarily unavailable or the request queue is busy. Please try again later."
     },
     "abort": {
       "already_configured": "The integration is already configured."
@@ -141,13 +142,15 @@
         "choose_city_or_url": "Choose a city or enter a stop URL.",
         "wrong_city": "This stop belongs to a different city. Check the URL in Yandex Maps.",
         "city_not_found": "No locality found. Check the prefix or paste a stop URL.",
-        "choose_stop_or_url": "Select a stop or paste its URL."
+        "choose_stop_or_url": "Select a stop or paste its URL.",
+        "busy": "The source is temporarily unavailable or the request queue is busy. Please try again later."
       },
       "abort": {
         "blocked": "The source rejected access. Requests are suspended.",
         "cannot_connect": "Could not obtain a valid stop page.",
         "invalid_url": "Enter a complete HTTPS Yandex Maps stop URL.",
-        "already_configured": "This stop is already configured."
+        "already_configured": "This stop is already configured.",
+        "busy": "The source is temporarily unavailable or the request queue is busy. Please try again later."
       }
     }
   },
@@ -158,6 +161,13 @@
         "data": {
           "interval": "Polling interval (60–540 seconds)"
         }
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "last_update": {
+        "name": "Data as of"
       }
     }
   }
